@@ -58,7 +58,7 @@ const timer = {
       minTime: 30
     }, prefs => {
       timer.now = Date.now();
-      timer.duration = Math.min(Math.round(duration) - 10, prefs.minTime);
+      timer.duration = prefs.minTime;
       timer.stop();
       timer.mode = 'active';
       if (timer.mode === 'active') {
@@ -87,7 +87,7 @@ const play = request => {
   document.body.dataset.mode = 'parsing';
   toast('parsing...', -1);
 
-  const {data, response, duration, title, state} = request;
+  const {data, response, duration, title, state, playlist} = request;
   let {category} = request;
 
   timer.mode = state === 1 ? 'active' : 'disabled';
@@ -105,7 +105,8 @@ const play = request => {
     categories: ['Música', 'Music', 'Entertainment'],
     pretendToBeMusic: ['full album'],
     blacklistAuthors: [],
-    checkCategory: true
+    checkCategory: true,
+    playlistOnly: false
   }, async prefs => {
     chrome.runtime.sendMessage({
       method: 'show'
@@ -134,6 +135,9 @@ const play = request => {
     }
     else if (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
       toast(`Scrobbling skipped ("${channel}" is in the blacklist)`, undefined, hide);
+    }
+    else if (prefs.playlistOnly && !playlist) {
+      toast('Scrobbling skipped (Not in a playlist)', undefined, hide);
     }
     else {
       const o = await self.parse(data, title);

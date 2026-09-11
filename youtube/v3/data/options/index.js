@@ -7,10 +7,12 @@ const restore = () => chrome.storage.local.get({
   blacklistAuthors: [],
   checkCategory: true,
   filter: true,
-  minTime: 30
+  minTime: 30,
+  playlistOnly: false
 }, prefs => {
   document.getElementById('checkCategory').checked = prefs.checkCategory;
   document.getElementById('filter').checked = prefs.filter;
+  document.getElementById('playlistOnly').checked = prefs.playlistOnly;
   document.getElementById('categories').value = prefs.categories.join(', ');
   document.getElementById('blacklistAuthors').value = prefs.blacklistAuthors.join(', ');
   document.getElementById('minTime').value = prefs.minTime;
@@ -21,6 +23,7 @@ document.getElementById('save').addEventListener('click', () => {
   chrome.storage.local.set({
     filter: document.getElementById('filter').checked,
     checkCategory: document.getElementById('checkCategory').checked,
+    playlistOnly: document.getElementById('playlistOnly').checked,
     categories: document.getElementById('categories').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
     blacklistAuthors: document.getElementById('blacklistAuthors').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
     minTime: +document.getElementById('minTime').value

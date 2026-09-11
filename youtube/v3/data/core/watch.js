@@ -77,6 +77,8 @@ const get = () => {
           });
 
           // prevent multiple requests
+          const isPlaylist = new URLSearchParams(location.search).has('list');
+
           clearTimeout(timeout);
           timeout = setTimeout(() => iframe.contentWindow.postMessage({
             method: 'play',
@@ -85,7 +87,8 @@ const get = () => {
             duration: player.getDuration(),
             state: player.getPlayerState(),
             title,
-            category: location.hostname === 'music.youtube.com' ? 'Music' : ''
+            category: location.hostname === 'music.youtube.com' ? 'Music' : '',
+            playlist: isPlaylist
           }, '*'), 300);
         }
       }
