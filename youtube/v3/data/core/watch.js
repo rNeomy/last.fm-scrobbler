@@ -60,11 +60,19 @@ const chapter = (player, c) => {
   });
 };
 
-// when moving from the homepage to a video page, there are multiple players in the page
+// when moving from the homepage to a video page, there are multiple players
+// in the page; one pass keeps the tallest one instead of a sort that reads
+// layout inside its comparator
 const get = () => {
-  return [...document.querySelectorAll('.html5-video-player')].sort((a, b) => {
-    return b.offsetHeight - a.offsetHeight;
-  }).shift();
+  let e, h = -1;
+  for (const c of document.querySelectorAll('.html5-video-player')) {
+    const ch = c.offsetHeight;
+    if (ch > h) {
+      e = c;
+      h = ch;
+    }
+  }
+  return e || null;
 };
 
 {

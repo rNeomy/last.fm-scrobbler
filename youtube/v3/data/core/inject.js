@@ -11,17 +11,34 @@ const isWatch = () => location.hostname === 'music.youtube.com' ||
 // error) makes it visible
 let shown = false;
 
-// the biggest visible player on the page (same lookup as "watch.js")
+// the biggest visible player on the page (same lookup as "watch.js"). One
+// pass keeps the tallest visible element instead of a sort that reads layout
+// inside its comparator; the winner is cached and only re-scanned once it
+// leaves the DOM (navigations invalidate it below)
+let cachedPlayer = null;
 const player = () => {
-  return [...document.querySelectorAll('.html5-video-player')]
-    .filter(e => e.offsetWidth > 0)
-    .sort((a, b) => b.offsetHeight - a.offsetHeight)
-    .shift();
+  if (cachedPlayer?.isConnected && cachedPlayer.offsetWidth > 0) {
+    return cachedPlayer;
+  }
+  let e, h = -1;
+  for (const c of document.querySelectorAll('.html5-video-player')) {
+    const ch = c.offsetHeight;
+    if (c.offsetWidth > 0 && ch > h) {
+      e = c;
+      h = ch;
+    }
+  }
+  cachedPlayer = e || null;
+  return cachedPlayer;
 };
 
 // places the panel right below the player, right-aligned to its edge; falls
 // back to the bottom-right corner of the window when no player is visible
+// pending zero-size retry; a fresh call supersedes it, so overlapping
+// invocations never stack parallel timer chains
+let retry = 0;
 const position = (count = 0) => {
+  clearTimeout(retry);
   const iframe = get();
   if (!iframe || iframe.classList.contains('hidden')) {
     return;
@@ -29,7 +46,8 @@ const position = (count = 0) => {
   const w = iframe.offsetWidth;
   const h = iframe.offsetHeight;
   if ((w === 0 || h === 0) && count < 10) {
-    return setTimeout(position, 100, count + 1);
+    retry = setTimeout(position, 100, count + 1);
+    return;
   }
 
   const e = player();
@@ -62,6 +80,20 @@ const sync = () => {
   }
 };
 
+// one positioning run per animation frame: resize fires continuously during
+// a window drag and every call would otherwise read layout right after the
+// previous call's style writes (forced reflow per event)
+let raf = 0;
+const schedule = () => {
+  if (raf) {
+    return;
+  }
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    position();
+  });
+};
+
 // commands from the panel (the iframe cannot touch its own host element)
 window.addEventListener('message', e => {
   const iframe = get();
@@ -72,7 +104,7 @@ window.addEventListener('message', e => {
   if (method === 'show') {
     shown = true;
     sync();
-    position();
+    schedule();
   }
   else if (method === 'hide') {
     shown = false;
@@ -84,26 +116,26 @@ window.addEventListener('message', e => {
     shown = true;
     sync();
     iframe.classList.add('expanded');
-    position();
+    schedule();
   }
   else if (method === 'collapse') {
     iframe.classList.remove('expanded');
-    position();
+    schedule();
   }
 });
 
-window.addEventListener('resize', () => position());
+window.addEventListener('resize', schedule);
 
 // theater mode reflows the page without scroll/resize; re-anchor once it settles
 document.addEventListener('yt-set-theater-mode-enabled', () => {
-  requestAnimationFrame(() => requestAnimationFrame(position));
+  requestAnimationFrame(() => requestAnimationFrame(schedule));
 }, true);
 
 const add = () => setTimeout(() => {
   // already injected
   if (get()) {
     sync();
-    return position();
+    return schedule();
   }
   if (isWatch() === false) {
     return;
@@ -135,11 +167,12 @@ const add = () => setTimeout(() => {
   }
 
   sync();
-  position();
+  schedule();
 }, 100);
 
 // a navigation invalidates the pill until the new video reports a state
 window.addEventListener('yt-navigate-finish', () => {
+  cachedPlayer = null;
   shown = false;
   add();
 });
