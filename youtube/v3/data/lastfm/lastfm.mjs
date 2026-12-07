@@ -1,6 +1,8 @@
 /* globals md5 */
 'use strict';
 
+import {prefs} from '../core/prefs.mjs';
+
 const lastfm = {
   key: atob('M2VjNzY1MGEzZmE5MGY3ZGE3YWE5NmFjMzNmMTIzNjc='),
   secret: atob('NzExMzM5YzBjNTQ4ZDJiOWJiMmQ1ZWRmYzg5YzlmY2Q=')
@@ -58,18 +60,13 @@ lastfm.authenticate = () => new Promise((resolve, reject) => {
       token: url.split('token=').pop().split('&').shift()
     }).then(json => {
       if (json && json.session) {
-        chrome.storage.local.set({
+        // "prefs.set" mirrors the session into the panel's in-memory cache
+        // synchronously, so the recursive "lastfm.call" retry reads it back
+        // without a storage round-trip; a failed write rejects, hence
+        // "lastfm.call" never re-authenticates against an unstored session
+        prefs.set({
           session: json.session
-        }, () => {
-          // a failed write would leave the caller without a session and
-          // "lastfm.call" re-authenticating forever
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          }
-          else {
-            resolve();
-          }
-        });
+        }).then(resolve, reject);
       }
       else {
         // e.g. HTTP 200 with an empty/unexpected body; reject instead of
@@ -82,31 +79,26 @@ lastfm.authenticate = () => new Promise((resolve, reject) => {
 
 // "retried" bounds the authenticate/fetch loop to a single retry: if the
 // freshly stored session still does not read back (e.g. "storage.local.clear"
-// ran in parallel), re-authenticating again would open interactive OAuth
-// windows forever
-lastfm.call = (request, watch = () => {}, retried = false) => new Promise((resolve, reject) => {
-  chrome.storage.local.get({
-    session: null
-  }, prefs => {
-    if (prefs.session) {
-      watch('fetch');
-      lastfm.fetch({
-        ...request,
-        sk: prefs.session.key,
-        username: prefs.session.name
-      }).then(resolve, reject);
-    }
-    else if (retried) {
-      reject(Error('Last.fm session is not available'));
-    }
-    else {
-      watch('authenticate');
-      lastfm.authenticate().then(() => {
-        lastfm.call(request, watch, true).then(resolve, reject);
-      }, reject);
-    }
-  });
-});
+// ran in parallel and wiped the cached copy), re-authenticating again would
+// open interactive OAuth windows forever
+lastfm.call = async (request, watch = () => {}, retried = false) => {
+  await prefs.ready;
+  const session = prefs.get('session');
+  if (session) {
+    watch('fetch');
+    return lastfm.fetch({
+      ...request,
+      sk: session.key,
+      username: session.name
+    });
+  }
+  else if (retried) {
+    throw Error('Last.fm session is not available');
+  }
+  watch('authenticate');
+  await lastfm.authenticate();
+  return lastfm.call(request, watch, true);
+};
 
 export {
   lastfm

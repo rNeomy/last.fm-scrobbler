@@ -1,4 +1,5 @@
 import {toast, tools, render} from './helper.mjs';
+import {prefs} from './prefs.mjs';
 import {lastfm} from '../lastfm/lastfm.mjs';
 
 // commands for inject.js (the script that owns the iframe element in the page)
@@ -28,15 +29,14 @@ const hide = () => {
 };
 
 // surfaces the panel as the pill or, when configured, the expanded panel;
-// never shows anything at all when the floating panel is hidden entirely
-const show = () => chrome.storage.local.get({
-  hidePanel: false,
-  expanded: false
-}, prefs => {
-  if (prefs.hidePanel) {
+// never shows anything at all when the floating panel is hidden entirely.
+// The one-shot "ready" gate only matters for a state change that lands while
+// the batched prefs read of a fresh page load is still in flight
+const show = () => prefs.ready.then(() => {
+  if (prefs.get('hidePanel')) {
     return post('hide');
   }
-  if (prefs.expanded) {
+  if (prefs.get('expanded')) {
     document.body.dataset.ui = 'panel';
     post('expand');
   }
@@ -102,9 +102,9 @@ const scrobbleFailed = e => {
   document.getElementById('submit').disabled = false;
 };
 
-// sequence token for the async play() pipeline: chrome.storage callbacks may
-// resolve out of order (and user actions may land mid-pipeline), so every
-// checkpoint below bails out unless it still belongs to the newest track
+// sequence token for the async play() pipeline: async boundaries may resolve
+// out of order (and user actions may land mid-pipeline), so every checkpoint
+// below bails out unless it still belongs to the newest track
 let playSeq = 0;
 
 const timer = {
@@ -156,45 +156,41 @@ const timer = {
     setPause();
   },
   set(duration, seq, startPaused) {
-    chrome.storage.local.get({
-      minTime: 30
-    }, prefs => {
-      // a stale track's request (or one already stopped by the user) must
-      // not arm the countdown
-      if (seq !== playSeq) {
-        return;
-      }
-      // the scrobble timestamp is the playback start, not the arm time: a
-      // track detected while paused starts counting on its first resume, so
-      // stamp there instead (0 = no stamp yet)
-      timer.now = startPaused ? 0 : Date.now();
-      // self-heal a corrupt minTime (older options pages saved the raw
-      // input, so NaN, 0 and negatives may already be in storage)
-      const minTime = Math.round(prefs.minTime);
-      timer.duration = Math.min(Math.round(duration) - 10, minTime > 0 ? minTime : 30);
-      timer.stop();
-      timer.mode = 'active';
-      // remember what this countdown is for; the inputs may change before
-      // the countdown reaches zero
-      timer.pending = {
-        artist: document.getElementById('artist').value,
-        track: document.getElementById('track').value
-      };
-      // clear the parsing message in both branches
-      toast('');
-      // a track detected while the player is paused starts paused; so does
-      // one whose player (or user) paused while the pipeline was running
-      if (startPaused) {
-        timer.start();
-        timer.pause();
-      }
-      else {
-        // the first counting value lands in the same paint, and the
-        // countdown is a full duration long (nothing is consumed up front)
-        timer.start();
-        setPause();
-      }
-    });
+    // a stale track's request (or one already stopped by the user) must
+    // not arm the countdown
+    if (seq !== playSeq) {
+      return;
+    }
+    // the scrobble timestamp is the playback start, not the arm time: a
+    // track detected while paused starts counting on its first resume, so
+    // stamp there instead (0 = no stamp yet)
+    timer.now = startPaused ? 0 : Date.now();
+    // self-heal a corrupt minTime (older options pages saved the raw
+    // input, so NaN, 0 and negatives may already be in storage)
+    const minTime = Math.round(prefs.get('minTime'));
+    timer.duration = Math.min(Math.round(duration) - 10, minTime > 0 ? minTime : 30);
+    timer.stop();
+    timer.mode = 'active';
+    // remember what this countdown is for; the inputs may change before
+    // the countdown reaches zero
+    timer.pending = {
+      artist: document.getElementById('artist').value,
+      track: document.getElementById('track').value
+    };
+    // clear the parsing message in both branches
+    toast('');
+    // a track detected while the player is paused starts paused; so does
+    // one whose player (or user) paused while the pipeline was running
+    if (startPaused) {
+      timer.start();
+      timer.pause();
+    }
+    else {
+      // the first counting value lands in the same paint, and the
+      // countdown is a full duration long (nothing is consumed up front)
+      timer.start();
+      setPause();
+    }
   },
   pause() {
     // one shared paused flag, written by both the player and the button
@@ -264,20 +260,23 @@ const play = request => {
 
   console.info('Channel:', channel, 'Category:', category);
 
-  chrome.storage.local.get({
-    categories: ['Music', 'Entertainment'],
-    pretendToBeMusic: ['full album'],
-    blacklistAuthors: [],
-    checkCategory: true,
-    hideOnUnsupportedCategory: true,
-    hideOnShortDuration: true,
-    hideOnBlacklist: true,
-    hideOnUnknownTrack: true
-  }, async prefs => {
-    // a newer track took over while the prefs were being fetched
+  prefs.ready.then(async () => {
+    // a newer track took over while the batched prefs read was pending
     if (seq !== playSeq) {
       return;
     }
+    // one synchronous snapshot per pipeline: a pref changed mid-pipeline
+    // applies to the next track, exactly like the old per-callback reads
+    const {
+      categories,
+      pretendToBeMusic,
+      blacklistAuthors,
+      checkCategory,
+      hideOnUnsupportedCategory,
+      hideOnShortDuration,
+      hideOnBlacklist,
+      hideOnUnknownTrack
+    } = prefs.snapshot();
     // an unexpected failure must surface the error UI; an escape here
     // would leave the panel stuck on the "parsing..." toast forever
     try {
@@ -301,9 +300,9 @@ const play = request => {
       };
 
       // https://github.com/rNeomy/last.fm-scrobbler/issues/29
-      if (prefs.pretendToBeMusic.length && prefs.categories.includes(category) === false) {
+      if (pretendToBeMusic.length && categories.includes(category) === false) {
         const t = (data.title || '').toLowerCase();
-        for (const word of prefs.pretendToBeMusic) {
+        for (const word of pretendToBeMusic) {
           if (t.includes(word)) {
             category = 'Music';
             break;
@@ -312,81 +311,67 @@ const play = request => {
       }
 
       // whether this track is going to be skipped without any message
-      const silent = (prefs.categories.indexOf(category) === -1 && prefs.checkCategory && prefs.hideOnUnsupportedCategory) ||
-        (duration <= 30 && prefs.hideOnShortDuration) ||
-        (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1 && prefs.hideOnBlacklist);
+      const silent = (categories.indexOf(category) === -1 && checkCategory && hideOnUnsupportedCategory) ||
+        (duration <= 30 && hideOnShortDuration) ||
+        (blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1 && hideOnBlacklist);
 
       // the pill stays hidden until the player reaches a real state
       if (state !== -1 && state !== 3 && silent === false) {
         show();
       }
 
-      if (prefs.categories.indexOf(category) === -1 && prefs.checkCategory) {
-        skip(`Scrobbling skipped ("${category}" category is not listed)`, 10, prefs.hideOnUnsupportedCategory);
+      if (categories.indexOf(category) === -1 && checkCategory) {
+        skip(`Scrobbling skipped ("${category}" category is not listed)`, 10, hideOnUnsupportedCategory);
       }
       else if (duration <= 30) {
-        skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, prefs.hideOnShortDuration);
+        skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, hideOnShortDuration);
       }
-      else if (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
-        skip(`Scrobbling skipped ("${channel}" is in the blacklist)`, 10, prefs.hideOnBlacklist);
+      else if (blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
+        skip(`Scrobbling skipped ("${channel}" is in the blacklist)`, 10, hideOnBlacklist);
       }
       else {
         const o = await self.parse(data, title);
-        // "parse" reads the renames storage internally; the track may be
-        // stale by the time its result lands
+        // "parse" resolves through a promise chain; the track may be stale
+        // by the time its result lands
         if (seq !== playSeq) {
           return;
         }
         let {artist} = o;
         const {track} = o;
 
-        chrome.storage.local.get({
-          'filter': true
-        }, ({filter}) => {
-          if (seq !== playSeq) {
-            return;
-          }
-          if (filter) {
-            artist = tools.filter(artist);
-          }
+        if (prefs.get('filter')) {
+          artist = tools.filter(artist);
+        }
 
-          document.body.dataset.mode = 'submit';
-          document.getElementById('artist').value = artist || '';
-          document.getElementById('track').value = track || '';
+        document.body.dataset.mode = 'submit';
+        document.getElementById('artist').value = artist || '';
+        document.getElementById('track').value = track || '';
 
-          document.getElementById('duration').value = duration;
+        document.getElementById('duration').value = duration;
 
-          if (artist && track) {
-            const e = document.getElementById('submit');
-            e.value = 'Submit';
-            e.disabled = false;
+        if (artist && track) {
+          const e = document.getElementById('submit');
+          e.value = 'Submit';
+          e.disabled = false;
 
-            // track.getInfo requires a Last.fm Pro subscription since Dec 1, 2026
-            // (issue #35); scrobbling methods remain free. Report now-playing
-            // (optional) only when a session already exists and start the counter
-            // right away. track.scrobble authenticates on demand.
-            chrome.storage.local.get({
-              session: null
-            }, ({session}) => {
-              if (seq !== playSeq) {
-                return;
-              }
-              if (session) {
-                lastfm.call({
-                  method: 'track.updateNowPlaying',
-                  artist,
-                  track
-                }).catch(e => console.warn('updateNowPlaying failed:', e));
-              }
-              // start counter; the countdown inherits a pause that happened
-              // while this pipeline was running
-              timer.set(duration, seq, startPaused || timer.paused);
-            });
+          // track.getInfo requires a Last.fm Pro subscription since Dec 1, 2026
+          // (issue #35); scrobbling methods remain free. Report now-playing
+          // (optional) only when a session already exists and start the counter
+          // right away. track.scrobble authenticates on demand.
+          if (prefs.get('session')) {
+            lastfm.call({
+              method: 'track.updateNowPlaying',
+              artist,
+              track
+            }).catch(e => console.warn('updateNowPlaying failed:', e));
           }
-          else {
-            skip('Scrobbling skipped (Unknown artist or track)', 20, prefs.hideOnUnknownTrack);
-          }
-        });
+          // start counter; the countdown inherits a pause that happened
+          // while this pipeline was running
+          timer.set(duration, seq, startPaused || timer.paused);
+        }
+        else {
+          skip('Scrobbling skipped (Unknown artist or track)', 20, hideOnUnknownTrack);
+        }
       }
     }
     catch (e) {
