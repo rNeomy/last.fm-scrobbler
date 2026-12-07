@@ -105,8 +105,8 @@ const get = () => {
           console.info('Player API not ready', e);
         }
 
-        // in case video data is not ready wait for 0.5s
-        if ((!data?.author || !category || !duration) && count < 10) {
+        // in case video data is not ready retry every 0.5s for up to 20s
+        if ((!data?.author || !category || !duration) && count < 40) {
           console.info('Retrying to get video info', count);
           count += 1;
           setTimeout(watch, 500, title, count);
