@@ -137,10 +137,13 @@ const timer = {
       timer.stop();
       // submit what the timer started counting: the inputs may already be
       // cleared or overwritten by a newer track by the time the countdown
-      // reaches zero
-      doScrobble(timer.pending.artist, timer.pending.track)
-        .then(() => document.getElementById('close').click())
-        .catch(scrobbleFailed);
+      // reaches zero; a null pending means this interval was never armed
+      // for a track, so there is nothing to submit
+      if (timer.pending) {
+        doScrobble(timer.pending.artist, timer.pending.track)
+          .then(() => document.getElementById('close').click())
+          .catch(scrobbleFailed);
+      }
     }
     else {
       showTimer(timer.get());
@@ -211,11 +214,15 @@ const timer = {
   resume() {
     if (timer.mode === 'active' && timer.paused) {
       timer.paused = false;
-      // the first resume marks the playback start of a track that was
-      // detected while paused; later resumes keep the original stamp
-      timer.now = timer.now || Date.now();
-      // restart from the frozen remainder; no second is consumed up front
-      timer.start();
+      // restart from the frozen remainder; no second is consumed up front.
+      // A pipeline still in flight has no countdown of its own; it picks
+      // the flag up through "set()" instead of arming a stale one here
+      if (timer.pending) {
+        // the first resume marks the playback start of a track that was
+        // detected while paused; later resumes keep the original stamp
+        timer.now = timer.now || Date.now();
+        timer.start();
+      }
       setPause();
     }
   }
@@ -237,6 +244,15 @@ const play = request => {
   // any newer play() or user action invalidates this pipeline; every async
   // checkpoint below re-validates the token before touching the DOM or timer
   const seq = ++playSeq;
+
+  // the previous track's countdown dies here: if this track ends up skipped,
+  // the old interval would keep running, scrobble the previous "pending"
+  // track on expiry, and its "close" click would cancel this pipeline.
+  // "stop()" also resets the stale "paused" flag, so a pause inherited from
+  // the previous track can neither leak into "set()" nor re-arm the old
+  // countdown through a "state" message
+  timer.stop();
+  timer.pending = null;
 
   // a new track invalidates the previous track's tooltip and badge
   reason('');
@@ -287,11 +303,14 @@ const play = request => {
         reason(msg, 'skip');
         document.body.dataset.mode = 'skip';
         document.body.dataset.ui = 'pill';
+        // stopping (instead of only flipping the mode) also clears a live
+        // interval, so its expiry can neither scrobble nor click "close" for
+        // a track the user moved past; the disabled mode also keeps a player
+        // state change from re-surfacing the panel
+        timer.stop();
         if (silent) {
           // nothing to display; the panel goes away without a message
           console.info(msg);
-          // a player state change must not re-surface the panel either
-          timer.mode = 'disabled';
           hide();
         }
         else {
