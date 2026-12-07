@@ -119,8 +119,7 @@ const add = () => setTimeout(() => {
 
   iframe.addEventListener('load', () => {
     chrome.runtime.sendMessage({
-      method: 'inject',
-      file: '/data/core/watch.js'
+      method: 'inject'
     }, () => chrome.runtime.lastError);
   }, {
     once: true

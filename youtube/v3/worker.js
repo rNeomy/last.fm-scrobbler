@@ -1,13 +1,19 @@
 chrome.runtime.onMessage.addListener((request, sender) => {
   if (request.method === 'inject') {
+    // watch.js is the only file this extension ever injects; hardcode it here
+    // so the message protocol carries no injection primitive
+    const tabId = sender.tab?.id;
+    if (tabId === undefined) {
+      return;
+    }
     chrome.scripting.executeScript({
       target: {
-        tabId: sender.tab.id,
+        tabId,
         frameIds: [sender.frameId]
       },
-      files: [request.file],
+      files: ['/data/core/watch.js'],
       world: 'MAIN'
-    });
+    }).catch(e => console.warn('executeScript:', e));
   }
   else if (request.method === 'set-title') {
     // the tooltip (and the "!" skip / "e" error badges) mirrors the last
@@ -15,6 +21,10 @@ chrome.runtime.onMessage.addListener((request, sender) => {
     // reason survives when the floating panel is hidden and no toast can be
     // shown. An empty message resets both to the defaults
     const tabId = sender.tab?.id;
+    // without a tab the title/badge would apply globally; not intended
+    if (tabId === undefined) {
+      return;
+    }
     const name = chrome.runtime.getManifest().name;
 
     chrome.action.setTitle({
@@ -46,7 +56,7 @@ chrome.runtime.onMessage.addListener((request, sender) => {
     if (url) {
       tabs.create({
         url: /^https?:\/\//i.test(url) ? url : 'https://' + url
-      });
+      }).catch(e => console.warn('tabs.create:', e));
     }
   }));
 }
