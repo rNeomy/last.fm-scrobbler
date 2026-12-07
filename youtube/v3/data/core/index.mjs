@@ -87,15 +87,10 @@ const play = request => {
   document.body.dataset.mode = 'parsing';
   toast('parsing...', -1);
 
-  const {data, response, duration, title, state} = request;
+  const {data, duration, title, state} = request;
   let {category} = request;
 
   timer.mode = state === 1 ? 'active' : 'disabled';
-
-  category = category ||
-    response?.microformat?.playerMicroformatRenderer?.category ||
-    response?.microformat?.microformatDataRenderer?.category ||
-    'NA';
 
   const channel = (data.author || '').replace(/vevo/i, '');
 
@@ -130,7 +125,7 @@ const play = request => {
       toast(`Scrobbling skipped ("${category}" category is not listed)`, undefined, hide);
     }
     else if (duration <= 30) {
-      toast('Scrobbling skipped (Less than 30 seconds)', undefined, hide);
+      toast(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, undefined, hide);
     }
     else if (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
       toast(`Scrobbling skipped ("${channel}" is in the blacklist)`, undefined, hide);
@@ -193,6 +188,11 @@ window.addEventListener('message', e => {
   }
   else if (e.data.method === 'state') {
     timer[e.data.state === 1 ? 'resume' : 'pause']();
+  }
+  else if (e.data.method === 'styling') {
+    if (e.data.dark) {
+      document.documentElement.classList.add('dark');
+    }
   }
 });
 

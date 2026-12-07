@@ -1,6 +1,6 @@
 const add = (count = 0) => setTimeout(() => {
   const player = document.querySelector('.html5-video-player');
-  const node = document.querySelector('#info-contents, .song-media-controls');
+  const node = document.querySelector('ytd-watch-metadata, ytd-comments, ytmusic-player-bar');
 
   // already injected
   if (document.getElementById('last-fm-core')) {

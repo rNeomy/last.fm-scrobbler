@@ -6,11 +6,13 @@ const state = player => {
   player.removeEventListener('onStateChange', state.watch);
   player.addEventListener('onStateChange', state.watch);
 };
-state.watch = state => {
+state.watch = s => {
+  state.value = s;
+
   const iframe = document.getElementById('last-fm-core');
   iframe.contentWindow.postMessage({
     method: 'state',
-    state
+    state: s
   }, '*');
 };
 
@@ -21,7 +23,6 @@ const chapter = c => {
 
     try {
       chapter.observer.disconnect();
-      console.log(111);
     }
     catch (e) {}
 
@@ -50,6 +51,15 @@ const get = () => {
 
 {
   const iframe = document.getElementById('last-fm-core');
+
+  // send styling
+  {
+    iframe.contentWindow.postMessage({
+      method: 'styling',
+      dark: document.documentElement.hasAttribute('dark')
+    }, '*');
+  }
+
   let timeout;
 
   const watch = (title = '', count = 0) => {
@@ -62,8 +72,20 @@ const get = () => {
       if (player) {
         const data = player.getVideoData();
 
+        let category;
+        if (location.hostname === 'music.youtube.com') {
+          category = 'Music';
+        }
+        else {
+          const response = player.getPlayerResponse();
+          category = response?.microformat?.playerMicroformatRenderer?.category ||
+            response?.microformat?.microformatDataRenderer?.category
+        }
+        const duration = player.getDuration();
+
+
         // in case video data is not ready wait for 0.5s
-        if (data.author === '' && count < 10) {
+        if ((!data.author || !category || duration === 0) && count < 10) {
           console.info('Retrying to get video info', count);
           count += 1;
           setTimeout(watch, 500, title, count);
@@ -78,14 +100,14 @@ const get = () => {
 
           // prevent multiple requests
           clearTimeout(timeout);
+
           timeout = setTimeout(() => iframe.contentWindow.postMessage({
             method: 'play',
-            response: player.getPlayerResponse(),
+            category: category || 'NA',
             data,
-            duration: player.getDuration(),
+            duration,
             state: player.getPlayerState(),
-            title,
-            category: location.hostname === 'music.youtube.com' ? 'Music' : ''
+            title
           }, '*'), 300);
         }
       }
@@ -94,7 +116,7 @@ const get = () => {
       }
     }
   };
-  watch();
+  watch(); // "watch.js" is injected when 'yt-navigate-finish' is dispatched
 
   // on YouTube Music, "yt-navigate-finish" event is not fired on new tracks
   if (location.hostname === 'music.youtube.com') {
