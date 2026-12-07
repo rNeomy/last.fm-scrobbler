@@ -6,8 +6,9 @@ const post = method => window.parent.postMessage({
   method
 }, '*');
 
-// the toolbar button's tooltip (and "!" badge) keep the last skip/error reason
-// alive even when the floating panel is hidden and no toast can be shown
+// the toolbar button's tooltip (and "!" skip / "e" error badges) keep the
+// last skip/error reason alive even when the floating panel is hidden and no
+// toast can be shown
 const reason = (message, kind) => chrome.runtime.sendMessage({
   method: 'set-title',
   message,

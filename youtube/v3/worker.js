@@ -10,10 +10,10 @@ chrome.runtime.onMessage.addListener((request, sender) => {
     });
   }
   else if (request.method === 'set-title') {
-    // the tooltip (and the "!" badge) mirrors the last skip/error reason of
-    // the current track; this is the only place the reason survives when the
-    // floating panel is hidden and no toast can be shown. An empty message
-    // resets both to the defaults
+    // the tooltip (and the "!" skip / "e" error badges) mirrors the last
+    // skip/error reason of the current track; this is the only place the
+    // reason survives when the floating panel is hidden and no toast can be
+    // shown. An empty message resets both to the defaults
     const tabId = sender.tab?.id;
     const name = chrome.runtime.getManifest().name;
 
@@ -21,9 +21,10 @@ chrome.runtime.onMessage.addListener((request, sender) => {
       tabId,
       title: request.message ? name + ': ' + request.message : name
     }).catch(e => console.warn('action.setTitle:', e));
+    // "!" marks a skip, "e" marks an error
     chrome.action.setBadgeText({
       tabId,
-      text: request.message ? '!' : ''
+      text: request.message ? (request.kind === 'error' ? 'e' : '!') : ''
     }).catch(e => console.warn('action.setBadgeText:', e));
     if (request.message) {
       chrome.action.setBadgeBackgroundColor({
