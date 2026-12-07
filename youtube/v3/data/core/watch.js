@@ -123,18 +123,35 @@ const chapter = (player, c) => {
 };
 
 // when moving from the homepage to a video page, there are multiple players
-// in the page; one pass keeps the tallest one instead of a sort that reads
-// layout inside its comparator
+// in the page; one pass keeps the tallest ones instead of a sort that reads
+// layout inside its comparator, and prefers a visible one so a zero-layout
+// player (hidden, collapsed) cannot win over the main one. The winner is
+// cached and only re-scanned once it leaves the DOM (navigations invalidate
+// it below), so the retries and chapter changes stop re-reading layout on
+// every tick. "inject.js" runs the same lookup in the isolated world (the
+// two scripts cannot share code) but gives up when nothing is visible;
+// here the tallest player is still accepted as a last resort, since Music's
+// audio-only mode keeps the API-bearing player in the DOM at zero size and
+// a null would abandon scrobbling altogether
+let cachedPlayer = null;
 const get = () => {
-  let e, h = -1;
+  if (cachedPlayer?.isConnected) {
+    return cachedPlayer;
+  }
+  let e, h = -1, v, vh = -1;
   for (const c of document.querySelectorAll('.html5-video-player')) {
     const ch = c.offsetHeight;
     if (ch > h) {
       e = c;
       h = ch;
     }
+    if (c.offsetWidth > 0 && ch > vh) {
+      v = c;
+      vh = ch;
+    }
   }
-  return e || null;
+  cachedPlayer = v || e || null;
+  return cachedPlayer;
 };
 
 {
@@ -148,7 +165,7 @@ const get = () => {
 
   let timeout;
 
-  const watch = (title = '', count = 0) => {
+  const watch = (title = '', count = 0, s = {}) => {
     // the generation of the track this invocation belongs to; continuations
     // (a retry tick, the debounced post) re-validate it before acting
     const g = generation;
@@ -164,7 +181,12 @@ const get = () => {
         let data, category, duration, live = false;
         try {
           data = player.getVideoData();
-          const response = player.getPlayerResponse?.();
+          // the response is comparatively expensive and constant for the
+          // lifetime of a track (a navigation bumps the generation, which
+          // kills this chain), so the first success is kept across the
+          // retry ticks ("s" travels down the chain); only an unsuccessful
+          // call (the API is still warming up) is tried again
+          const response = s.response ??= player.getPlayerResponse?.();
 
           if (location.hostname === 'music.youtube.com') {
             category = 'Music';
@@ -199,7 +221,7 @@ const get = () => {
             // a newer navigation (or track) owns the player now; this chain
             // is stale and must not keep polling
             if (g === generation) {
-              watch(title, count);
+              watch(title, count, s);
             }
           }, 500);
         }
@@ -287,6 +309,9 @@ const get = () => {
       // to the same video
       generation += 1;
       played = null;
+      // the player element of the previous page is gone; the next lookup
+      // re-scans for the new page's player
+      cachedPlayer = null;
       // a pending post from the previous track must not fire after it
       clearTimeout(timeout);
       watch();

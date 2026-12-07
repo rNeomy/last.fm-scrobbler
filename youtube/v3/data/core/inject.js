@@ -11,10 +11,12 @@ const isWatch = () => location.hostname === 'music.youtube.com' ||
 // error) makes it visible
 let shown = false;
 
-// the biggest visible player on the page (same lookup as "watch.js"). One
-// pass keeps the tallest visible element instead of a sort that reads layout
-// inside its comparator; the winner is cached and only re-scanned once it
-// leaves the DOM (navigations invalidate it below)
+// the biggest visible player on the page (same lookup as "watch.js", which
+// falls back to the tallest player when nothing is visible, since it must
+// keep reading from a zero-sized one). One pass keeps the tallest visible
+// element instead of a sort that reads layout inside its comparator; the
+// winner is cached and only re-scanned once it leaves the DOM (navigations
+// invalidate it below)
 let cachedPlayer = null;
 const player = () => {
   if (cachedPlayer?.isConnected && cachedPlayer.offsetWidth > 0) {
