@@ -26,11 +26,38 @@ const cache = {
   ...defaults
 };
 
+// the list prefs must be arrays: the play() pipeline maps and iterates them
+// unguarded, while storage may hold legacy/corrupt shapes (older options
+// pages saved the raw textarea input, so a list can come back as a plain
+// string or null). A non-empty string wraps into a one-element array (the
+// common legacy case, e.g. "full album"); any other non-array falls back to
+// the default
+const arrayKeys = ['categories', 'pretendToBeMusic', 'blacklistAuthors'];
+
+// every value entering the cache passes through here — both the batched
+// load below and the "onChanged" listener — so a corrupt shape can never
+// enter, no matter when it was written; keys without a special shape pass
+// through untouched
+const coerce = (key, value) => {
+  // a removed key falls back to its default (the "onChanged" removal case);
+  // the batched load never yields undefined values
+  if (value === undefined) {
+    return defaults[key];
+  }
+  if (arrayKeys.includes(key) && !Array.isArray(value)) {
+    return typeof value === 'string' && value.trim() ?
+      [value.trim()] : defaults[key];
+  }
+  return value;
+};
+
 // the first play()/show() of a page load must not observe defaults while the
 // stored values are still in flight; consumers await this gate once
 const ready = new Promise(resolve => {
   chrome.storage.local.get(null, all => {
-    Object.assign(cache, all);
+    for (const [key, value] of Object.entries(all)) {
+      cache[key] = coerce(key, value);
+    }
     resolve();
   });
 });
@@ -44,7 +71,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     return;
   }
   for (const [key, {newValue}] of Object.entries(changes)) {
-    cache[key] = newValue === undefined ? defaults[key] : newValue;
+    cache[key] = coerce(key, newValue);
   }
 });
 
@@ -63,7 +90,9 @@ const snapshot = () => ({
 // write leaves the cache ahead of storage, which callers already treat as
 // fatal (they reject)
 const set = obj => new Promise((resolve, reject) => {
-  Object.assign(cache, obj);
+  for (const [key, value] of Object.entries(obj)) {
+    cache[key] = coerce(key, value);
+  }
   chrome.storage.local.set(obj, () => {
     if (chrome.runtime.lastError) {
       reject(chrome.runtime.lastError);
