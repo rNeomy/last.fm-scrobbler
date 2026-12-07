@@ -7,17 +7,47 @@
   <link rel="stylesheet" type="text/css" href="index.css">
 </head>
   <body>
+    <h1>Last.fm Scrobbler :: Options</h1>
+
+    <h4>Scrobbling</h4>
     <div class="two">
       <label for="filter">Try to clean the song title (e.g. remove text in brackets, ...) before validating by last.fm</label>
       <input type="checkbox" id="filter">
       <label for="minTime">Minimum time before scrobbling starts (seconds)</label>
       <input type="number" id="minTime" placeholder="240" value="240">
+    </div>
+
+    <h4>Categories &amp; Blacklist</h4>
+    <div class="two">
       <label for="checkCategory">Only scrobble to Last.fm on the following categories</label>
       <input type="checkbox" id="checkCategory">
     </div>
+    <label for="categories">Comma-separated list of categories to scrobble</label>
     <textarea rows="3" id="categories" placeholder="e.g.: Music, Entertainment"></textarea>
+    <p class="note">Music-related uploads can also be found in other categories; consider appending: <code>People &amp; Blogs</code>, <code>Comedy</code>, <code>Film &amp; Animation</code>, <code>Gaming</code>. Uncheck "Hide the floating panel on unsupported categories" to see the actual category of each YouTube video in the skip message.</p>
     <label for="blacklistAuthors">Comma-separated list of channel names to skip scrobbling</label>
     <textarea rows="3" id="blacklistAuthors"></textarea>
+
+    <h4>Floating Panel</h4>
+    <div class="two">
+      <label for="hideOnUnsupportedCategory">Hide the floating panel on unsupported categories</label>
+      <input type="checkbox" id="hideOnUnsupportedCategory">
+      <label for="hideOnShortDuration">Hide the floating panel on tracks shorter than 30 seconds</label>
+      <input type="checkbox" id="hideOnShortDuration">
+      <label for="hideOnBlacklist">Hide the floating panel on blacklisted channels</label>
+      <input type="checkbox" id="hideOnBlacklist">
+      <label for="hideOnUnknownTrack">Hide the floating panel on unknown artist or track</label>
+      <input type="checkbox" id="hideOnUnknownTrack">
+      <label for="hidePanel">Always hide the floating panel (scrobble silently)</label>
+      <input type="checkbox" id="hidePanel">
+      <label for="expanded">Show the expanded panel by default</label>
+      <input type="checkbox" id="expanded">
+    </div>
+    <p class="note">Even when the floating panel is hidden, the reason of the last skip or error is kept on the toolbar button's tooltip (marked with a "!" badge); hover the Last.fm button to see why the panel is not showing for the current track.</p>
+
+    <h4>Action Button</h4>
+    <label for="actionUrl">URL to open when the toolbar button is clicked (leave empty for no action)</label>
+    <input type="text" id="actionUrl" placeholder="https://www.last.fm/">
 
     <div>
       <input type="button" id="support" value="Support Development">

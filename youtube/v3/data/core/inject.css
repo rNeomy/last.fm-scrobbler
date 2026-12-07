@@ -1,22 +1,37 @@
 #last-fm-core {
-  border: none;
-  width: 100%;
-  height: 48px;
-  border-bottom: 1px solid var(--yt-spec-10-percent-layer, #242424);
-}
-.song-media-controls + #last-fm-core {
-  margin-bottom: -48px;
+  /* reset the user-agent popover styles */
+  position: absolute;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+
+  /* same palette as the panel content (see "index.css"); YouTube's dark
+     attribute flips the variables, so the border adapts to both themes */
+  --fg: #212121;
+  --bg: #fff;
+  border: 1px solid color-mix(in srgb, var(--bg) 75%, var(--fg));
+
+  /* collapsed pill (default) */
+  width: 200px;
+  height: 32px;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 
 html[dark=true] #last-fm-core {
-  filter: invert(1);
-}
-#last-fm-core.hidden {
-  display: none;
+  --fg: #e5e5e5;
+  --bg: #121212;
 }
 
-@media all and (display-mode: fullscreen) {
-  #last-fm-core {
-    display: none;
-  }
+#last-fm-core.expanded {
+  width: 640px;
+  max-width: calc(100vw - 20px);
+  height: 48px;
+  border-radius: 8px;
+}
+
+#last-fm-core.hidden {
+  display: none;
 }

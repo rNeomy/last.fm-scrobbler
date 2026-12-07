@@ -1,10 +1,31 @@
-const toast = (msg, duration = 10, c = () => {}) => {
+// reflect the toast/timer state in the collapsed pill; hovering shows the
+// current artist - track (or the toast message when there is none)
+const render = () => {
+  const t = document.getElementById('ptoast').textContent;
+  const artist = document.getElementById('artist').value;
+  const track = document.getElementById('track').value;
+  const info = artist && track ? `${artist} - ${track}` : t;
+  document.getElementById('pill').dataset.status = t ? 'toast' : 'timer';
+  document.getElementById('pill').title = info;
+  document.getElementById('pstatus').title = info;
+};
+
+const toast = (msg, duration = 10, c = () => {}, pill = msg) => {
   const e = document.getElementById('toast');
+  const p = document.getElementById('ptoast');
+  // the panel always gets the full message; the pill can show a short label
   e.title = e.textContent = msg;
+  p.textContent = pill;
+  // hovering the pill text reveals the full message
+  p.title = msg;
   clearTimeout(toast.id);
+  render();
   if (duration > 0) {
     toast.id = setTimeout(() => {
       e.title = e.textContent = '';
+      p.textContent = '';
+      p.title = '';
+      render();
       c();
     }, duration * 1000);
   }
@@ -47,5 +68,6 @@ const tools = {
 
 export {
   toast,
-  tools
+  tools,
+  render
 };

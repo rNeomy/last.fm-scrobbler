@@ -9,19 +9,46 @@ chrome.runtime.onMessage.addListener((request, sender) => {
       world: 'MAIN'
     });
   }
-  else if (request.method === 'show' || request.method === 'hide') {
-    chrome.scripting.executeScript({
-      target: {
-        tabId: sender.tab.id
-      },
-      func: method => {
-        const e = document.getElementById('last-fm-core');
-        e.classList[method === 'show' ? 'remove' : 'add']('hidden');
-      },
-      args: [request.method]
-    });
+  else if (request.method === 'set-title') {
+    // the tooltip (and the "!" badge) mirrors the last skip/error reason of
+    // the current track; this is the only place the reason survives when the
+    // floating panel is hidden and no toast can be shown. An empty message
+    // resets both to the defaults
+    const tabId = sender.tab?.id;
+    const name = chrome.runtime.getManifest().name;
+
+    chrome.action.setTitle({
+      tabId,
+      title: request.message ? name + ': ' + request.message : name
+    }).catch(e => console.warn('action.setTitle:', e));
+    chrome.action.setBadgeText({
+      tabId,
+      text: request.message ? '!' : ''
+    }).catch(e => console.warn('action.setBadgeText:', e));
+    if (request.message) {
+      chrome.action.setBadgeBackgroundColor({
+        tabId,
+        color: request.kind === 'error' ? '#d93025' : '#f29900'
+      }).catch(e => console.warn('action.setBadgeBackgroundColor:', e));
+    }
   }
 });
+
+/* Action Button */
+{
+  const {action, storage, tabs} = chrome;
+  action.onClicked.addListener(() => storage.local.get({
+    actionUrl: 'https://www.last.fm/'
+  }, ({actionUrl}) => {
+    const url = (actionUrl || '').trim();
+    // an empty URL disables the click action
+    if (url) {
+      tabs.create({
+        url: /^https?:\/\//i.test(url) ? url : 'https://' + url
+      });
+    }
+  }));
+}
 
 /* FAQs & Feedback */
 {

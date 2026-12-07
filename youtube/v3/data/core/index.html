@@ -1,12 +1,31 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" type="text/css" href="index.css">
 </head>
-<body>
+<body data-ui="pill">
+  <div id="pill" data-status="timer">
+    <button type="button" id="expand" title="Expand panel" aria-label="Expand panel">
+      <svg class="icon" viewBox="0 0 12 12"><path d="M6 2 2 6l4 4M10 2 6 6l4 4"/></svg>
+    </button>
+    <span id="pstatus">
+      <b id="ptimer">00:00</b>
+      <span id="ptoast"></span>
+    </span>
+    <button type="button" id="ppause" title="Pause timer" aria-label="Pause timer" disabled>
+      <svg class="icon pause" viewBox="0 0 12 12"><rect class="solid" x="3.25" y="2" width="2.2" height="8"/><rect class="solid" x="6.55" y="2" width="2.2" height="8"/></svg>
+      <svg class="icon resume" viewBox="0 0 12 12"><path class="solid" d="M3.5 2v8l6-4z"/></svg>
+    </button>
+    <button type="button" id="pclose" title="Close" aria-label="Close">
+      <svg class="icon" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+    </button>
+  </div>
   <form>
+    <button type="button" id="collapse" title="Collapse panel" aria-label="Collapse panel">
+      <svg class="icon" viewBox="0 0 12 12"><path d="M6 2 10 6l-4 4M2 2 6 6l-4 4"/></svg>
+    </button>
     <span>Artist:</span>
     <input type="text" id="artist" required>
     <span>Track:</span>
@@ -14,8 +33,15 @@
     <input type="text" id="duration" required hidden>
     <span id="toast"></span>
     <input type="submit" id="submit" value="Submit">
+    <b id="timer">00:00</b>
+    <button type="button" id="pause" title="Pause timer" aria-label="Pause timer" disabled>
+      <svg class="icon pause" viewBox="0 0 12 12"><rect class="solid" x="3.25" y="2" width="2.2" height="8"/><rect class="solid" x="6.55" y="2" width="2.2" height="8"/></svg>
+      <svg class="icon resume" viewBox="0 0 12 12"><path class="solid" d="M3.5 2v8l6-4z"/></svg>
+    </button>
+    <button type="button" id="close" title="Close" aria-label="Close">
+      <svg class="icon" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+    </button>
   </form>
-  <input type="button" id="close" value="Close">
 
   <script type="text/javascript" src="/data/lastfm/md5.min.js"></script>
   <script type="module" src="index.mjs"></script>

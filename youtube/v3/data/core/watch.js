@@ -1,6 +1,11 @@
 // Chapter -> https://www.youtube.com/watch?v=O9Dcs9U7rXM
 // Wrong Category -> https://www.youtube.com/watch?v=eeSumnHQKvo
 
+// signature of the last track that fired a "play" message; "watch" gets
+// triggered by injection, navigation, the play event and chapter changes,
+// but only one "play" message may go out per track (per playthrough)
+let played = null;
+
 // monitor pause and resume
 const state = player => {
   player.removeEventListener('onStateChange', state.watch);
@@ -8,6 +13,11 @@ const state = player => {
 };
 state.watch = s => {
   state.value = s;
+
+  // a finished track may be replayed; allow it to post "play" again
+  if (s === 0) {
+    played = null;
+  }
 
   const iframe = document.getElementById('last-fm-core');
   iframe.contentWindow.postMessage({
@@ -66,7 +76,6 @@ const get = () => {
     if (location.hostname !== 'music.youtube.com' && location.pathname.startsWith('/watch') === false) {
       return;
     }
-
     if (iframe) {
       const player = get();
       if (player) {
@@ -91,6 +100,16 @@ const get = () => {
           setTimeout(watch, 500, title, count);
         }
         else {
+          // one "play" message per track: a generic call (no chapter title)
+          // is a duplicate when this video already posted; a chapter change
+          // posts anew
+          const videoId = player.getVideoId();
+          const duplicate = played && played.videoId === videoId &&
+            (title === '' || title === played.title);
+          if (duplicate) {
+            return;
+          }
+
           // detect state changes
           state(player, iframe);
           // detect chapter changes
@@ -101,14 +120,18 @@ const get = () => {
           // prevent multiple requests
           clearTimeout(timeout);
 
-          timeout = setTimeout(() => iframe.contentWindow.postMessage({
-            method: 'play',
-            category: category || 'NA',
-            data,
-            duration,
-            state: player.getPlayerState(),
-            title
-          }, '*'), 300);
+          timeout = setTimeout(() => {
+            // record at post time; a later call may still clear this timeout
+            played = {videoId, title};
+            iframe.contentWindow.postMessage({
+              method: 'play',
+              category: category || 'NA',
+              data,
+              duration,
+              state: player.getPlayerState(),
+              title
+            }, '*');
+          }, 300);
         }
       }
       else {
@@ -132,6 +155,9 @@ const get = () => {
   }
   else {
     window.addEventListener('yt-navigate-finish', () => {
+      // a navigation starts a fresh playthrough, even when it leads back
+      // to the same video
+      played = null;
       watch();
     });
   }

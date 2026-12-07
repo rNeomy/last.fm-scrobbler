@@ -3,27 +3,57 @@
 const toast = document.getElementById('toast');
 
 const restore = () => chrome.storage.local.get({
-  categories: ['Música', 'Music', 'Entertainment'],
+  categories: ['Music', 'Entertainment'],
   blacklistAuthors: [],
   checkCategory: true,
   filter: true,
-  minTime: 30
+  hideOnUnsupportedCategory: true,
+  hideOnShortDuration: true,
+  hideOnBlacklist: true,
+  hideOnUnknownTrack: true,
+  hidePanel: false,
+  expanded: false,
+  minTime: 30,
+  actionUrl: 'https://www.last.fm/'
 }, prefs => {
   document.getElementById('checkCategory').checked = prefs.checkCategory;
   document.getElementById('filter').checked = prefs.filter;
+  document.getElementById('hideOnUnsupportedCategory').checked = prefs.hideOnUnsupportedCategory;
+  document.getElementById('hideOnShortDuration').checked = prefs.hideOnShortDuration;
+  document.getElementById('hideOnBlacklist').checked = prefs.hideOnBlacklist;
+  document.getElementById('hideOnUnknownTrack').checked = prefs.hideOnUnknownTrack;
+  document.getElementById('hidePanel').checked = prefs.hidePanel;
+  document.getElementById('expanded').checked = prefs.expanded;
   document.getElementById('categories').value = prefs.categories.join(', ');
   document.getElementById('blacklistAuthors').value = prefs.blacklistAuthors.join(', ');
   document.getElementById('minTime').value = prefs.minTime;
+  document.getElementById('actionUrl').value = prefs.actionUrl;
 });
 restore();
+
+// these textareas only support comma-separated lists; do not insert newlines
+for (const id of ['categories', 'blacklistAuthors']) {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+    }
+  });
+}
 
 document.getElementById('save').addEventListener('click', () => {
   chrome.storage.local.set({
     filter: document.getElementById('filter').checked,
     checkCategory: document.getElementById('checkCategory').checked,
+    hideOnUnsupportedCategory: document.getElementById('hideOnUnsupportedCategory').checked,
+    hideOnShortDuration: document.getElementById('hideOnShortDuration').checked,
+    hideOnBlacklist: document.getElementById('hideOnBlacklist').checked,
+    hideOnUnknownTrack: document.getElementById('hideOnUnknownTrack').checked,
+    hidePanel: document.getElementById('hidePanel').checked,
+    expanded: document.getElementById('expanded').checked,
     categories: document.getElementById('categories').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
     blacklistAuthors: document.getElementById('blacklistAuthors').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
-    minTime: +document.getElementById('minTime').value
+    minTime: +document.getElementById('minTime').value,
+    actionUrl: document.getElementById('actionUrl').value.trim()
   }, () => {
     toast.textContent = 'Options saved';
     window.setTimeout(() => toast.textContent = '', 750);
