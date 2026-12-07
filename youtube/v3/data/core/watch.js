@@ -1,5 +1,6 @@
 // Chapter -> https://www.youtube.com/watch?v=O9Dcs9U7rXM
 // Wrong Category -> https://www.youtube.com/watch?v=eeSumnHQKvo
+// Live -> https://www.youtube.com/watch?v=jfKfPfyJRdk
 
 // signature of the last track that fired a "play" message; "watch" gets
 // triggered by injection, navigation, the play event and chapter changes,
@@ -96,26 +97,34 @@ const get = () => {
         // the player element can exist while its JS API is not attached yet
         // (or is already being torn down); any failure is treated like
         // "data not ready" and lands in the retry below
-        let data, category, duration;
+        let data, category, duration, live = false;
         try {
           data = player.getVideoData();
+          const response = player.getPlayerResponse?.();
 
           if (location.hostname === 'music.youtube.com') {
             category = 'Music';
           }
           else {
-            const response = player.getPlayerResponse?.();
             category = response?.microformat?.playerMicroformatRenderer?.category ||
               response?.microformat?.microformatDataRenderer?.category;
           }
+          // a live stream reports a zero duration for its whole lifetime;
+          // that zero is final, not a sign of missing metadata. "isLive"
+          // flips to false once the stream ends, so replays (which have a
+          // real duration) take the normal path
+          const broadcast = response?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
+          live = response?.videoDetails?.isLive === true ||
+            (Boolean(broadcast) && broadcast?.endTimestamp === undefined);
           duration = player.getDuration();
         }
         catch (e) {
           console.info('Player API not ready', e);
         }
 
-        // in case video data is not ready retry every 0.5s for up to 20s
-        if ((!data?.author || !category || !duration) && count < 40) {
+        // in case video data is not ready retry every 0.5s for up to 20s;
+        // a live stream's zero duration is final, so it must not retry
+        if ((!data?.author || !category || (!duration && !live)) && count < 40) {
           console.info('Retrying to get video info', count);
           count += 1;
           setTimeout(watch, 500, title, count);
@@ -151,6 +160,9 @@ const get = () => {
               // expects an object
               data: data || {},
               duration: duration || 0,
+              // a zero duration is expected for a live stream; the panel
+              // starts a fixed countdown for it instead of skipping
+              live,
               state: player.getPlayerState?.() ?? -1,
               title
             });

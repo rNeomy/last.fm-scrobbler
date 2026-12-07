@@ -155,7 +155,7 @@ const timer = {
     render();
     setPause();
   },
-  set(duration, seq, startPaused) {
+  set(live, duration, seq, startPaused) {
     // a stale track's request (or one already stopped by the user) must
     // not arm the countdown
     if (seq !== playSeq) {
@@ -168,7 +168,10 @@ const timer = {
     // self-heal a corrupt minTime (older options pages saved the raw
     // input, so NaN, 0 and negatives may already be in storage)
     const minTime = Math.round(prefs.get('minTime'));
-    timer.duration = Math.min(Math.round(duration) - 10, minTime > 0 ? minTime : 30);
+    const threshold = minTime > 0 ? minTime : 30;
+    // a live stream has no duration to derive a countdown from; count down
+    // the minimum time instead
+    timer.duration = live ? threshold : Math.min(Math.round(duration) - 10, threshold);
     timer.stop();
     timer.mode = 'active';
     // remember what this countdown is for; the inputs may change before
@@ -248,7 +251,7 @@ const play = request => {
 
   // a malformed message (no data/duration) must land in the skip path, not
   // crash the pipeline
-  const {data = {}, duration = 0, title, state = -1} = request;
+  const {data = {}, duration = 0, title, state = -1, live = false} = request;
   let {category} = request;
 
   // one shared flag: the countdown starts paused when the player is not
@@ -314,9 +317,11 @@ const play = request => {
       // skip branch below both test membership against the same result
       const blacklisted = blacklistAuthors.map(s => s.toLowerCase()).includes(channel.toLowerCase());
 
-      // whether this track is going to be skipped without any message
+      // whether this track is going to be skipped without any message; a
+      // live stream has no duration, so the short-duration rule cannot
+      // apply to it
       const silent = (categories.indexOf(category) === -1 && checkCategory && hideOnUnsupportedCategory) ||
-        (duration <= 30 && hideOnShortDuration) ||
+        (live === false && duration <= 30 && hideOnShortDuration) ||
         (blacklisted && hideOnBlacklist);
 
       // the pill stays hidden until the player reaches a real state
@@ -327,7 +332,7 @@ const play = request => {
       if (categories.indexOf(category) === -1 && checkCategory) {
         skip(`Scrobbling skipped ("${category}" category is not listed)`, 10, hideOnUnsupportedCategory);
       }
-      else if (duration <= 30) {
+      else if (live === false && duration <= 30) {
         skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, hideOnShortDuration);
       }
       else if (blacklisted) {
@@ -371,7 +376,7 @@ const play = request => {
           }
           // start counter; the countdown inherits a pause that happened
           // while this pipeline was running
-          timer.set(duration, seq, startPaused || timer.paused);
+          timer.set(live, duration, seq, startPaused || timer.paused);
         }
         else {
           skip('Scrobbling skipped (Unknown artist or track)', 20, hideOnUnknownTrack);
