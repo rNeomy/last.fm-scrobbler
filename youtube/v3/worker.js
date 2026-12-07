@@ -1,3 +1,8 @@
+// the manifest name prefixes every tooltip written by the "set-title"
+// branch below; resolving it once here keeps the per-message handler free
+// of repeated getManifest() calls
+const {name} = chrome.runtime.getManifest();
+
 chrome.runtime.onMessage.addListener((request, sender) => {
   if (request.method === 'inject') {
     // watch.js is the only file this extension ever injects; hardcode it here
@@ -25,8 +30,6 @@ chrome.runtime.onMessage.addListener((request, sender) => {
     if (tabId === undefined) {
       return;
     }
-    const name = chrome.runtime.getManifest().name;
-
     chrome.action.setTitle({
       tabId,
       title: request.message ? name + ': ' + request.message : name
@@ -65,8 +68,7 @@ chrome.runtime.onMessage.addListener((request, sender) => {
 {
   const {management, runtime: {onInstalled, setUninstallURL, getManifest}, storage, tabs} = chrome;
   if (navigator.webdriver !== true) {
-    const page = getManifest().homepage_url;
-    const {name, version} = getManifest();
+    const {homepage_url: page, name, version} = getManifest();
     onInstalled.addListener(({reason, previousVersion}) => {
       management.getSelf(({installType}) => installType === 'normal' && storage.local.get({
         'faqs': true,

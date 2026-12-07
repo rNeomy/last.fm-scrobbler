@@ -310,10 +310,14 @@ const play = request => {
         }
       }
 
+      // lower-case the blacklist once per pipeline; the silent gate and the
+      // skip branch below both test membership against the same result
+      const blacklisted = blacklistAuthors.map(s => s.toLowerCase()).includes(channel.toLowerCase());
+
       // whether this track is going to be skipped without any message
       const silent = (categories.indexOf(category) === -1 && checkCategory && hideOnUnsupportedCategory) ||
         (duration <= 30 && hideOnShortDuration) ||
-        (blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1 && hideOnBlacklist);
+        (blacklisted && hideOnBlacklist);
 
       // the pill stays hidden until the player reaches a real state
       if (state !== -1 && state !== 3 && silent === false) {
@@ -326,7 +330,7 @@ const play = request => {
       else if (duration <= 30) {
         skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, hideOnShortDuration);
       }
-      else if (blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
+      else if (blacklisted) {
         skip(`Scrobbling skipped ("${channel}" is in the blacklist)`, 10, hideOnBlacklist);
       }
       else {

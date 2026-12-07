@@ -8,8 +8,12 @@
     const oTrack = document.getElementById('track').dataset.value;
     const oArtist = document.getElementById('artist').dataset.value;
 
-    // save user-edited tracks
-    if (track !== oTrack || artist !== oArtist) {
+    // save user-edited tracks; when a rename is already active the inputs
+    // (renamed) and the dataset (parsed original) differ on every submit,
+    // so skip the write when the stored rename already matches
+    const saved = (self.prefs.get('renames') || {})[oArtist + '|' + oTrack];
+    if ((track !== oTrack || artist !== oArtist) &&
+        (!saved || saved.artist !== artist || saved.track !== track)) {
       console.info('Save custom parsing...');
       // "prefs.set" mirrors the rename into the in-memory cache, so the next
       // "self.parse" call reads it back without a storage round-trip
