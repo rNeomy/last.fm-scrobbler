@@ -77,6 +77,11 @@ const error = e => {
   toast(e.message, 20, hide, 'Error');
 };
 
+// sequence token for the async play() pipeline: chrome.storage callbacks may
+// resolve out of order (and user actions may land mid-pipeline), so every
+// checkpoint below bails out unless it still belongs to the newest track
+let playSeq = 0;
+
 const timer = {
   id: -1,
   duration: 30,
@@ -89,7 +94,12 @@ const timer = {
     timer.duration -= 1;
     if (timer.duration === 0) {
       timer.stop();
-      document.getElementById('submit').click();
+      // submit what the timer started counting: the inputs may already be
+      // cleared or overwritten by a newer track by the time the countdown
+      // reaches zero
+      doScrobble(timer.pending.artist, timer.pending.track,
+        (timer.now || performance.timeOrigin) / 1000
+      ).then(() => document.getElementById('close').click()).catch(error);
     }
     else {
       showTimer(timer.get());
@@ -104,23 +114,31 @@ const timer = {
     render();
     setPause();
   },
-  set(duration) {
+  set(duration, seq, startPaused) {
     chrome.storage.local.get({
       minTime: 30
     }, prefs => {
+      // a stale track's request (or one already stopped by the user) must
+      // not arm the countdown
+      if (seq !== playSeq) {
+        return;
+      }
       timer.now = Date.now();
       timer.duration = Math.min(Math.round(duration) - 10, prefs.minTime);
       timer.stop();
       timer.mode = 'active';
-      if (timer.mode === 'active') {
-        clearInterval(timer.id);
-        timer.id = setInterval(timer.update, 1000);
-      }
+      timer.id = setInterval(timer.update, 1000);
+      // remember what this countdown is for; the inputs may change before
+      // the countdown reaches zero
+      timer.pending = {
+        artist: document.getElementById('artist').value,
+        track: document.getElementById('track').value
+      };
       // clear the parsing message in both branches
       toast('');
-      // a track detected while the player is paused starts paused
-      if (timer.startPaused) {
-        timer.startPaused = false;
+      // a track detected while the player is paused starts paused; so does
+      // one whose player (or user) paused while the pipeline was running
+      if (startPaused) {
         timer.pause();
       }
       else {
@@ -164,6 +182,10 @@ const setPause = () => {
 };
 
 const play = request => {
+  // any newer play() or user action invalidates this pipeline; every async
+  // checkpoint below re-validates the token before touching the DOM or timer
+  const seq = ++playSeq;
+
   // a new track invalidates the previous track's tooltip and badge
   reason('');
   document.body.dataset.mode = 'parsing';
@@ -175,8 +197,10 @@ const play = request => {
   const {data, duration, title, state} = request;
   let {category} = request;
 
+  // one shared flag: the countdown starts paused when the player is not
+  // playing yet
+  const startPaused = state !== 1;
   timer.mode = state === 1 ? 'active' : 'disabled';
-  timer.startPaused = state !== 1;
 
   const channel = (data.author || '').replace(/vevo/i, '');
 
@@ -192,6 +216,10 @@ const play = request => {
     hideOnBlacklist: true,
     hideOnUnknownTrack: true
   }, async prefs => {
+    // a newer track took over while the prefs were being fetched
+    if (seq !== playSeq) {
+      return;
+    }
     const skip = (msg, duration = 10, silent = false) => {
       reason(msg, 'skip');
       document.body.dataset.mode = 'skip';
@@ -243,12 +271,20 @@ const play = request => {
     }
     else {
       const o = await self.parse(data, title);
+      // "parse" reads the renames storage internally; the track may be
+      // stale by the time its result lands
+      if (seq !== playSeq) {
+        return;
+      }
       let {artist} = o;
       const {track} = o;
 
       chrome.storage.local.get({
         'filter': true
       }, ({filter}) => {
+        if (seq !== playSeq) {
+          return;
+        }
         if (filter) {
           artist = tools.filter(artist);
         }
@@ -271,6 +307,9 @@ const play = request => {
           chrome.storage.local.get({
             session: null
           }, ({session}) => {
+            if (seq !== playSeq) {
+              return;
+            }
             if (session) {
               lastfm.call({
                 method: 'track.updateNowPlaying',
@@ -278,8 +317,9 @@ const play = request => {
                 track
               }).catch(e => console.warn('updateNowPlaying failed:', e));
             }
-            // start counter
-            timer.set(duration);
+            // start counter; the countdown inherits a pause that happened
+            // while this pipeline was running
+            timer.set(duration, seq, startPaused || timer.paused);
           });
         }
         else {
@@ -315,21 +355,29 @@ window.addEventListener('message', e => {
   }
 });
 
-document.querySelector('form').addEventListener('submit', e => {
-  e.preventDefault();
+const doScrobble = (artist, track, timestamp) => {
   timer.stop();
   document.body.dataset.mode = 'perform';
   document.getElementById('submit').disabled = true;
 
-  const track = document.getElementById('track').value;
-  const artist = document.getElementById('artist').value;
-
-  lastfm.call({
+  return lastfm.call({
     method: 'track.scrobble',
     track,
     artist,
-    timestamp: (timer.now || performance.timeOrigin) / 1000
-  }).then(() => document.getElementById('close').click()).catch(error);
+    timestamp
+  });
+};
+
+document.querySelector('form').addEventListener('submit', e => {
+  e.preventDefault();
+  // an explicit submit invalidates any pipeline still in flight
+  playSeq += 1;
+
+  doScrobble(
+    document.getElementById('artist').value,
+    document.getElementById('track').value,
+    (timer.now || performance.timeOrigin) / 1000
+  ).then(() => document.getElementById('close').click()).catch(error);
 });
 
 document.getElementById('expand').addEventListener('click', () => {
@@ -343,6 +391,8 @@ document.getElementById('collapse').addEventListener('click', () => {
 });
 
 const close = () => {
+  // closing the panel cancels the countdown and any pipeline still in flight
+  playSeq += 1;
   hide();
   timer.stop();
 };
@@ -355,6 +405,11 @@ const togglePause = () => timer.paused ? timer.resume() : timer.pause();
 document.getElementById('ppause').addEventListener('click', togglePause);
 document.getElementById('pause').addEventListener('click', togglePause);
 
-// stop counting on edit
-document.getElementById('artist').addEventListener('input', () => timer.stop());
-document.getElementById('track').addEventListener('input', () => timer.stop());
+// stop counting on edit; any pipeline still in flight must neither overwrite
+// the edit nor re-arm the timer afterwards
+const onEdit = () => {
+  playSeq += 1;
+  timer.stop();
+};
+document.getElementById('artist').addEventListener('input', onEdit);
+document.getElementById('track').addEventListener('input', onEdit);
