@@ -290,19 +290,25 @@ const play = request => {
   });
 };
 
-// this is called when a new track is played
+// this is called when a new track is played; only the page hosting the panel
+// (the frame where "watch.js" runs) may talk to it — anything else, e.g. other
+// frames or scripts, is rejected. Mirrors the source check in "inject.js"
 window.addEventListener('message', e => {
-  if (e.data.method === 'play') {
+  if (e.source !== window.parent) {
+    return;
+  }
+  const {method} = e.data || {};
+  if (method === 'play') {
     play(e.data);
   }
-  else if (e.data.method === 'state') {
+  else if (method === 'state') {
     // a real state surfaces the panel while a countdown pipeline exists
     if (e.data.state !== -1 && e.data.state !== 3 && timer.mode === 'active') {
       show();
     }
     timer[e.data.state === 1 ? 'resume' : 'pause']();
   }
-  else if (e.data.method === 'styling') {
+  else if (method === 'styling') {
     if (e.data.dark) {
       document.documentElement.classList.add('dark');
     }
