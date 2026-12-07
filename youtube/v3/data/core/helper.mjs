@@ -1,18 +1,33 @@
+// the panel's DOM is static; resolve each id once and keep the reference
+const els = {};
+const byId = id => els[id] ||= document.getElementById(id);
+
 // reflect the toast/timer state in the collapsed pill; hovering shows the
-// current artist - track (or the toast message when there is none)
+// current artist - track (or the toast message when there is none). The
+// countdown re-renders every second with unchanged inputs, so writes are
+// skipped unless a value actually changed
 const render = () => {
-  const t = document.getElementById('ptoast').textContent;
-  const artist = document.getElementById('artist').value;
-  const track = document.getElementById('track').value;
+  const t = byId('ptoast').textContent;
+  const artist = byId('artist').value;
+  const track = byId('track').value;
   const info = artist && track ? `${artist} - ${track}` : t;
-  document.getElementById('pill').dataset.status = t ? 'toast' : 'timer';
-  document.getElementById('pill').title = info;
-  document.getElementById('pstatus').title = info;
+  const status = t ? 'toast' : 'timer';
+  const pill = byId('pill');
+  if (pill.dataset.status !== status) {
+    pill.dataset.status = status;
+  }
+  if (pill.title !== info) {
+    pill.title = info;
+  }
+  const pstatus = byId('pstatus');
+  if (pstatus.title !== info) {
+    pstatus.title = info;
+  }
 };
 
 const toast = (msg, duration = 10, c = () => {}, pill = msg) => {
-  const e = document.getElementById('toast');
-  const p = document.getElementById('ptoast');
+  const e = byId('toast');
+  const p = byId('ptoast');
   // the panel always gets the full message; the pill can show a short label
   e.title = e.textContent = msg;
   p.textContent = pill;
@@ -87,5 +102,6 @@ const tools = {
 export {
   toast,
   tools,
-  render
+  render,
+  byId
 };

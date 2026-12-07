@@ -1,4 +1,4 @@
-import {toast, tools, render} from './helper.mjs';
+import {toast, tools, render, byId} from './helper.mjs';
 import {prefs} from './prefs.mjs';
 import {lastfm} from '../lastfm/lastfm.mjs';
 
@@ -18,8 +18,8 @@ const reason = (message, kind) => chrome.runtime.sendMessage({
 
 // the countdown is visible in the pill and in the expanded panel
 const showTimer = value => {
-  document.getElementById('ptimer').textContent = value;
-  document.getElementById('timer').textContent = value;
+  byId('ptimer').textContent = value;
+  byId('timer').textContent = value;
 };
 
 // the pill hides when there is nothing left to show

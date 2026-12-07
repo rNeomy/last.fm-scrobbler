@@ -131,44 +131,51 @@ document.addEventListener('yt-set-theater-mode-enabled', () => {
   requestAnimationFrame(() => requestAnimationFrame(schedule));
 }, true);
 
-const add = () => setTimeout(() => {
-  // already injected
+const add = () => {
+  // already injected: only re-sync visibility; a play event is not a layout
+  // change, so no timer and no re-position
   if (get()) {
+    return sync();
+  }
+  setTimeout(() => {
+    // injected in the meantime
+    if (get()) {
+      sync();
+      return schedule();
+    }
+    if (isWatch() === false) {
+      return;
+    }
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'last-fm-core';
+    iframe.title = 'Last.fm Scrobbler';
+    iframe.src = chrome.runtime.getURL('/data/core/index.html');
+    // popover="manual" promotes the panel to the top layer, so it always stays
+    // above YouTube's UI and never auto-dismisses
+    iframe.setAttribute('popover', 'manual');
+
+    iframe.addEventListener('load', () => {
+      chrome.runtime.sendMessage({
+        method: 'inject'
+      }, () => chrome.runtime.lastError);
+    }, {
+      once: true
+    });
+    document.documentElement.appendChild(iframe);
+
+    if (typeof iframe.showPopover === 'function') {
+      iframe.showPopover();
+    }
+    // no Popover API; win the z-index war instead
+    else {
+      iframe.style.zIndex = 2147483647;
+    }
+
     sync();
-    return schedule();
-  }
-  if (isWatch() === false) {
-    return;
-  }
-
-  const iframe = document.createElement('iframe');
-  iframe.id = 'last-fm-core';
-  iframe.title = 'Last.fm Scrobbler';
-  iframe.src = chrome.runtime.getURL('/data/core/index.html');
-  // popover="manual" promotes the panel to the top layer, so it always stays
-  // above YouTube's UI and never auto-dismisses
-  iframe.setAttribute('popover', 'manual');
-
-  iframe.addEventListener('load', () => {
-    chrome.runtime.sendMessage({
-      method: 'inject'
-    }, () => chrome.runtime.lastError);
-  }, {
-    once: true
-  });
-  document.documentElement.appendChild(iframe);
-
-  if (typeof iframe.showPopover === 'function') {
-    iframe.showPopover();
-  }
-  // no Popover API; win the z-index war instead
-  else {
-    iframe.style.zIndex = 2147483647;
-  }
-
-  sync();
-  schedule();
-}, 100);
+    schedule();
+  }, 100);
+};
 
 // a navigation invalidates the pill until the new video reports a state
 window.addEventListener('yt-navigate-finish', () => {
