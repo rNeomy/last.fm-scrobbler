@@ -33,30 +33,31 @@ state.watch = s => {
   });
 };
 
-const chapter = c => {
-  const e = document.querySelector('.ytp-chapter-title-content');
-  if (e) {
-    const cache = new Set();
-
-    try {
-      chapter.observer.disconnect();
-    }
-    catch (e) {}
-
-    const observer = chapter.observer = new MutationObserver(() => {
-      const newTrack = e.textContent;
-
-      if (newTrack && cache.has(newTrack) === false) {
-        cache.add(newTrack);
-
-        c(newTrack);
-      }
-    });
-    observer.observe(e, {
-      characterData: true,
-      attributes: true, childList: true, subtree: true
-    });
+// chapter changes are detected on the player's subtree: the title node is
+// not stable (UI rebuilds may replace it, or create it late), so the node is
+// re-resolved on every callback instead of being observed directly. Only the
+// previous title is remembered; anything different is a new chapter, so a
+// title that repeats later in the video is reported again
+const chapter = (player, c) => {
+  try {
+    chapter.observer.disconnect();
   }
+  catch (e) {}
+
+  chapter.last = null;
+
+  const observer = chapter.observer = new MutationObserver(() => {
+    const newTrack = player.querySelector('.ytp-chapter-title-content')?.textContent;
+
+    if (newTrack && newTrack !== chapter.last) {
+      chapter.last = newTrack;
+
+      c(newTrack);
+    }
+  });
+  observer.observe(player, {
+    characterData: true, childList: true, subtree: true
+  });
 };
 
 // when moving from the homepage to a video page, there are multiple players in the page
@@ -125,7 +126,7 @@ const get = () => {
           // detect state changes
           state(player);
           // detect chapter changes
-          chapter(title => {
+          chapter(player, title => {
             watch(title);
           });
 
