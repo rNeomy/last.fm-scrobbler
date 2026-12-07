@@ -122,10 +122,14 @@ const get = () => {
           // a live stream reports a zero duration for its whole lifetime;
           // that zero is final, not a sign of missing metadata. "isLive"
           // flips to false once the stream ends, so replays (which have a
-          // real duration) take the normal path
+          // real duration) take the normal path. An upcoming broadcast
+          // (premiere/waiting room) has no "endTimestamp" either, but its
+          // "isLiveNow" is already false; only a true flag, or a legacy
+          // response without the flag at all, counts as live here
           const broadcast = response?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
           live = response?.videoDetails?.isLive === true ||
-            (Boolean(broadcast) && broadcast?.endTimestamp === undefined);
+            (Boolean(broadcast) && broadcast?.endTimestamp === undefined &&
+              broadcast?.isLiveNow !== false);
           duration = player.getDuration();
         }
         catch (e) {
