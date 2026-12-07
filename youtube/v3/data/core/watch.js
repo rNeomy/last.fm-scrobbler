@@ -7,6 +7,13 @@
 // but only one "play" message may go out per track (per playthrough)
 let played = null;
 
+// generation of the current track: bumped by navigation (and by a new track
+// on Music, where navigation events are not fired). Retry chains and the
+// debounced post outlive the "watch" call that started them, so every async
+// step re-validates its captured generation and bails out when a newer
+// track owns the player; nothing stale may keep polling or reach the panel
+let generation = 0;
+
 // the panel iframe is owned by "inject.js", which may remove and re-create it
 // at any time; a detached iframe reports a null "contentWindow", so every use
 // is a fresh, guarded lookup
@@ -88,6 +95,9 @@ const get = () => {
   let timeout;
 
   const watch = (title = '', count = 0) => {
+    // the generation of the track this invocation belongs to; continuations
+    // (a retry tick, the debounced post) re-validate it before acting
+    const g = generation;
     if (location.hostname !== 'music.youtube.com' && location.pathname.startsWith('/watch') === false) {
       return;
     }
@@ -127,7 +137,13 @@ const get = () => {
         if ((!data?.author || !category || (!duration && !live)) && count < 40) {
           console.info('Retrying to get video info', count);
           count += 1;
-          setTimeout(watch, 500, title, count);
+          setTimeout(() => {
+            // a newer navigation (or track) owns the player now; this chain
+            // is stale and must not keep polling
+            if (g === generation) {
+              watch(title, count);
+            }
+          }, 500);
         }
         else {
           // one "play" message per track: a generic call (no chapter title)
@@ -151,6 +167,12 @@ const get = () => {
           clearTimeout(timeout);
 
           timeout = setTimeout(() => {
+            // the user may have navigated away during the debounce; a stale
+            // post must not reach the panel (the handlers below also clear
+            // this timeout, this check covers every other path)
+            if (g !== generation) {
+              return;
+            }
             // record at post time; a later call may still clear this timeout
             played = {videoId, title};
             post({
@@ -183,6 +205,9 @@ const get = () => {
       if (player) {
         const time = player.getCurrentTime?.();
         if (time === 0) {
+          // a new track supersedes the previous one, like a navigation does
+          generation += 1;
+          clearTimeout(timeout);
           watch();
         }
       }
@@ -192,7 +217,10 @@ const get = () => {
     window.addEventListener('yt-navigate-finish', () => {
       // a navigation starts a fresh playthrough, even when it leads back
       // to the same video
+      generation += 1;
       played = null;
+      // a pending post from the previous track must not fire after it
+      clearTimeout(timeout);
       watch();
     });
   }
