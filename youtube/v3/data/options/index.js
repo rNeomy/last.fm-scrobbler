@@ -52,7 +52,9 @@ document.getElementById('save').addEventListener('click', () => {
     expanded: document.getElementById('expanded').checked,
     categories: document.getElementById('categories').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
     blacklistAuthors: document.getElementById('blacklistAuthors').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
-    minTime: +document.getElementById('minTime').value,
+    // invalid input (empty, NaN, non-positive) falls back to the default; the
+    // countdown consumes at most 1 hour (the track duration caps it anyway)
+    minTime: Math.min(Math.max(1, Math.round(+document.getElementById('minTime').value) || 30), 3600),
     actionUrl: document.getElementById('actionUrl').value.trim()
   }, () => {
     toast.textContent = 'Options saved';

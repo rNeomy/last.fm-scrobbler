@@ -84,15 +84,31 @@ let playSeq = 0;
 
 const timer = {
   id: -1,
-  duration: 30,
+  duration: 30, // remaining seconds; recomputed from "endAt" on every tick
+  endAt: 0, // wall-clock deadline (ms); immune to tab throttling drift
   mode: 'active', // disabled, active, paused
   get: () => {
-    const duration = timer.duration;
-    return ('0' + Math.floor(duration / 60)).substr(-2) + ':' + ('0' + duration % 60).substr(-2);
+    const duration = Math.max(0, timer.duration);
+    const minutes = Math.floor(duration / 60);
+    // only the seconds field is guaranteed to be 0-59; minutes may exceed 99
+    return (minutes < 100 ? ('0' + minutes).substr(-2) : minutes) +
+      ':' + ('0' + duration % 60).substr(-2);
+  },
+  // (re)arms the interval from the remaining seconds and paints the current
+  // value without consuming one; every (re)start must go through this
+  start() {
+    timer.endAt = Date.now() + timer.duration * 1000;
+    clearInterval(timer.id);
+    timer.id = setInterval(timer.update, 1000);
+    showTimer(timer.get());
+    render();
   },
   update: () => {
-    timer.duration -= 1;
-    if (timer.duration === 0) {
+    // derive the remaining time from the deadline, not from the number of
+    // ticks received: throttled or suspended tabs catch up on the next tick;
+    // rounded up so the scrobble never fires a moment before it is due
+    timer.duration = Math.ceil((timer.endAt - Date.now()) / 1000);
+    if (timer.duration <= 0) {
       timer.stop();
       // submit what the timer started counting: the inputs may already be
       // cleared or overwritten by a newer track by the time the countdown
@@ -124,10 +140,12 @@ const timer = {
         return;
       }
       timer.now = Date.now();
-      timer.duration = Math.min(Math.round(duration) - 10, prefs.minTime);
+      // self-heal a corrupt minTime (older options pages saved the raw
+      // input, so NaN, 0 and negatives may already be in storage)
+      const minTime = Math.round(prefs.minTime);
+      timer.duration = Math.min(Math.round(duration) - 10, minTime > 0 ? minTime : 30);
       timer.stop();
       timer.mode = 'active';
-      timer.id = setInterval(timer.update, 1000);
       // remember what this countdown is for; the inputs may change before
       // the countdown reaches zero
       timer.pending = {
@@ -139,11 +157,13 @@ const timer = {
       // a track detected while the player is paused starts paused; so does
       // one whose player (or user) paused while the pipeline was running
       if (startPaused) {
+        timer.start();
         timer.pause();
       }
       else {
-        // first counting value lands in the same paint
-        timer.update();
+        // the first counting value lands in the same paint, and the
+        // countdown is a full duration long (nothing is consumed up front)
+        timer.start();
         setPause();
       }
     });
@@ -152,6 +172,9 @@ const timer = {
     // one shared paused flag, written by both the player and the button
     if (timer.mode === 'active' && !timer.paused) {
       clearInterval(timer.id);
+      // freeze the remaining wall-clock time; a paused countdown must not
+      // fire, and resuming restarts from exactly where it stopped
+      timer.duration = Math.max(0, Math.ceil((timer.endAt - Date.now()) / 1000));
       timer.paused = true;
       showTimer('paused');
       render();
@@ -161,9 +184,8 @@ const timer = {
   resume() {
     if (timer.mode === 'active' && timer.paused) {
       timer.paused = false;
-      clearInterval(timer.id);
-      timer.id = setInterval(timer.update, 1000);
-      timer.update();
+      // restart from the frozen remainder; no second is consumed up front
+      timer.start();
       setPause();
     }
   }
