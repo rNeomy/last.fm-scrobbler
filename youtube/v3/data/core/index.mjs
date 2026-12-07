@@ -152,42 +152,30 @@ const play = request => {
         document.getElementById('track').value = track || '';
 
         document.getElementById('duration').value = duration;
-        toast('Validating...', -1);
 
         if (artist && track) {
-          lastfm.call({
-            method: 'track.getInfo',
-            artist,
-            track,
-            duration
-          }, state => {
-            const e = document.getElementById('submit');
-            if (state === 'authenticate') {
-              e.value = 'Authenticating';
-              e.disabled = true;
-            }
-            else {
-              e.value = 'Submit';
-              e.disabled = false;
-            }
-          }).then(r => {
-            if (r.track) {
-              // report to last.fm
+          const e = document.getElementById('submit');
+          e.value = 'Submit';
+          e.disabled = false;
+
+          // track.getInfo requires a Last.fm Pro subscription since Dec 1, 2026
+          // (issue #35); scrobbling methods remain free. Report now-playing
+          // (optional) only when a session already exists and start the counter
+          // right away. track.scrobble authenticates on demand.
+          chrome.storage.local.get({
+            session: null
+          }, ({session}) => {
+            if (session) {
               lastfm.call({
                 method: 'track.updateNowPlaying',
                 artist,
                 track
-              });
-              // start counter
-              toast('');
-              timer.set(duration);
+              }).catch(e => console.warn('updateNowPlaying failed:', e));
             }
-            else {
-              timer.stop();
-              toast(r?.message || 'Not Found!');
-              console.warn('Response', r);
-            }
-          }).catch(error);
+            // start counter
+            toast('');
+            timer.set(duration);
+          });
         }
         else {
           document.body.dataset.mode = 'edit';

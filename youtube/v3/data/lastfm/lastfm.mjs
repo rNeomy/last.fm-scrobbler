@@ -8,26 +8,21 @@ const lastfm = {
 
 lastfm.fetch = obj => {
   obj['api_key'] = lastfm.key;
-
-  if (obj.method !== 'track.getInfo') {
-    obj['api_sig'] = md5(Object.keys(obj).sort().map(k => k + obj[k]).join('') + lastfm.secret);
-  }
+  obj['api_sig'] = md5(Object.keys(obj).sort().map(k => k + obj[k]).join('') + lastfm.secret);
   obj.format = 'json';
 
-  const {sk, ...noSk} = obj;
-  const sentVars = (obj.method !== 'track.getInfo') ? obj : noSk;
-
   const url = 'https://ws.audioscrobbler.com/2.0/?' +
-    Object.entries(sentVars).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    Object.entries(obj).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 
   return fetch(url, {
     method: 'POST'
-  }).then(res => {
+  }).then(res => res.json().catch(() => ({})).then(json => {
     if (res.ok) {
-      return res.json();
+      return json;
     }
-    throw Error('Network Error: ' + res.status);
-  });
+    // forward the API's own message (e.g. "Pro Required ...", issue #35)
+    throw Error(json.message || ('Network Error: ' + res.status));
+  }));
 };
 
 lastfm.authenticate = () => new Promise((resolve, reject) => {
@@ -73,7 +68,7 @@ lastfm.call = (request, watch = () => {}) => new Promise((resolve, reject) => {
     else {
       watch('authenticate');
       lastfm.authenticate().then(() => {
-        lastfm.call(request. watch).then(resolve, reject);
+        lastfm.call(request, watch).then(resolve, reject);
       }, reject);
     }
   });
