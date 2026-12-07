@@ -2,6 +2,12 @@
 
 const toast = document.getElementById('toast');
 
+// storage may hold legacy/corrupt shapes (a raw string, null, ...); join
+// arrays and pass strings through so a bad value can never abort the restore
+// of the remaining preferences
+const list = value => Array.isArray(value) ? value.join(', ') :
+  (typeof value === 'string' ? value : '');
+
 const restore = () => chrome.storage.local.get({
   categories: ['Music', 'Entertainment'],
   blacklistAuthors: [],
@@ -24,14 +30,15 @@ const restore = () => chrome.storage.local.get({
   document.getElementById('hideOnUnknownTrack').checked = prefs.hideOnUnknownTrack;
   document.getElementById('hidePanel').checked = prefs.hidePanel;
   document.getElementById('expanded').checked = prefs.expanded;
-  document.getElementById('categories').value = prefs.categories.join(', ');
-  document.getElementById('blacklistAuthors').value = prefs.blacklistAuthors.join(', ');
+  document.getElementById('categories').value = list(prefs.categories);
+  document.getElementById('blacklistAuthors').value = list(prefs.blacklistAuthors);
   document.getElementById('minTime').value = prefs.minTime;
   document.getElementById('actionUrl').value = prefs.actionUrl;
 });
 restore();
 
-// these textareas only support comma-separated lists; do not insert newlines
+// keep the lists single-line while typing (Enter is swallowed); pasted
+// newlines are tolerated and treated as separators on save
 for (const id of ['categories', 'blacklistAuthors']) {
   document.getElementById(id).addEventListener('keydown', e => {
     if (e.key === 'Enter') {
@@ -50,10 +57,10 @@ document.getElementById('save').addEventListener('click', () => {
     hideOnUnknownTrack: document.getElementById('hideOnUnknownTrack').checked,
     hidePanel: document.getElementById('hidePanel').checked,
     expanded: document.getElementById('expanded').checked,
-    categories: document.getElementById('categories').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
-    blacklistAuthors: document.getElementById('blacklistAuthors').value.split(/\s*,\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
-    // invalid input (empty, NaN, non-positive) falls back to the default; the
-    // countdown consumes at most 1 hour (the track duration caps it anyway)
+    categories: document.getElementById('categories').value.split(/\s*[\r\n,]+\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
+    blacklistAuthors: document.getElementById('blacklistAuthors').value.split(/\s*[\r\n,]+\s*/).filter((s, i, l) => s && l.indexOf(s) === i),
+    // empty/NaN/zero falls back to the default, negatives are clamped to 1,
+    // and the countdown consumes at most 1 hour (the track duration caps it)
     minTime: Math.min(Math.max(1, Math.round(+document.getElementById('minTime').value) || 30), 3600),
     actionUrl: document.getElementById('actionUrl').value.trim()
   }, () => {
