@@ -92,6 +92,16 @@ const error = e => {
   toast(e.message, 20, hide, 'Error');
 };
 
+// a failed scrobble must stay retryable: the inputs still hold this track,
+// so restore the "submit" mode (error mode hides them), re-enable the
+// button, and cancel the 20s auto-hide that would make it unreachable
+const scrobbleFailed = e => {
+  error(e);
+  toast(e.message, 0, null, 'Error');
+  document.body.dataset.mode = 'submit';
+  document.getElementById('submit').disabled = false;
+};
+
 // sequence token for the async play() pipeline: chrome.storage callbacks may
 // resolve out of order (and user actions may land mid-pipeline), so every
 // checkpoint below bails out unless it still belongs to the newest track
@@ -128,9 +138,9 @@ const timer = {
       // submit what the timer started counting: the inputs may already be
       // cleared or overwritten by a newer track by the time the countdown
       // reaches zero
-      doScrobble(timer.pending.artist, timer.pending.track,
-        (timer.now || performance.timeOrigin) / 1000
-      ).then(() => document.getElementById('close').click()).catch(error);
+      doScrobble(timer.pending.artist, timer.pending.track)
+        .then(() => document.getElementById('close').click())
+        .catch(scrobbleFailed);
     }
     else {
       showTimer(timer.get());
@@ -154,7 +164,10 @@ const timer = {
       if (seq !== playSeq) {
         return;
       }
-      timer.now = Date.now();
+      // the scrobble timestamp is the playback start, not the arm time: a
+      // track detected while paused starts counting on its first resume, so
+      // stamp there instead (0 = no stamp yet)
+      timer.now = startPaused ? 0 : Date.now();
       // self-heal a corrupt minTime (older options pages saved the raw
       // input, so NaN, 0 and negatives may already be in storage)
       const minTime = Math.round(prefs.minTime);
@@ -199,6 +212,9 @@ const timer = {
   resume() {
     if (timer.mode === 'active' && timer.paused) {
       timer.paused = false;
+      // the first resume marks the playback start of a track that was
+      // detected while paused; later resumes keep the original stamp
+      timer.now = timer.now || Date.now();
       // restart from the frozen remainder; no second is consumed up front
       timer.start();
       setPause();
@@ -229,6 +245,9 @@ const play = request => {
   document.getElementById('artist').value = '';
   document.getElementById('track').value = '';
   showTimer('00:00');
+  // ...and its scrobble timestamp: a stale stamp from the previous track
+  // must not leak into a manual submit before the new countdown arms
+  timer.now = 0;
   toast('parsing...', -1);
 
   // a malformed message (no data/duration) must land in the skip path, not
@@ -401,7 +420,12 @@ window.addEventListener('message', e => {
   }
 });
 
-const doScrobble = (artist, track, timestamp) => {
+// the scrobble timestamp: the track's playback start (stamped by the timer)
+// in whole seconds, as the Last.fm API expects; a track that was never
+// armed scrobbles "now" instead — never the panel iframe's load time
+const trackStart = () => Math.round((timer.now || Date.now()) / 1000);
+
+const doScrobble = (artist, track, timestamp = trackStart()) => {
   timer.stop();
   document.body.dataset.mode = 'perform';
   document.getElementById('submit').disabled = true;
@@ -421,9 +445,8 @@ document.querySelector('form').addEventListener('submit', e => {
 
   doScrobble(
     document.getElementById('artist').value,
-    document.getElementById('track').value,
-    (timer.now || performance.timeOrigin) / 1000
-  ).then(() => document.getElementById('close').click()).catch(error);
+    document.getElementById('track').value
+  ).then(() => document.getElementById('close').click()).catch(scrobbleFailed);
 });
 
 document.getElementById('expand').addEventListener('click', () => {
