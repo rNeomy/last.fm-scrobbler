@@ -41,31 +41,85 @@ state.watch = s => {
   });
 };
 
-// chapter changes are detected on the player's subtree: the title node is
-// not stable (UI rebuilds may replace it, or create it late), so the node is
-// re-resolved on every callback instead of being observed directly. Only the
-// previous title is remembered; anything different is a new chapter, so a
-// title that repeats later in the video is reported again
+// chapter changes are detected on the title's own corner of the player
+// instead of the whole player subtree: the time display alone mutates about
+// once per second while playing and the controls churn on every
+// interaction, so watching the player would wake the observer for nothing.
+// The title node is not stable (UI rebuilds may replace it, or create it
+// late), so it is re-resolved on every callback and the observers follow it:
+// the title's parent carries its text and node changes, the parent's parent
+// carries the replacement of that parent. Only the last reported title is
+// remembered; anything different is a new chapter, so a title that repeats
+// later in the video is reported again
 const chapter = (player, c) => {
   try {
     chapter.observer.disconnect();
   }
   catch (e) {}
+  try {
+    chapter.anchor.disconnect();
+  }
+  catch (e) {}
 
-  chapter.last = null;
+  // the title node is re-resolved from the player on every callback
+  const resolve = () => player.querySelector('.ytp-chapter-title-content');
 
-  const observer = chapter.observer = new MutationObserver(() => {
-    const newTrack = player.querySelector('.ytp-chapter-title-content')?.textContent;
+  // reports a title that differs from the last reported one; the very first
+  // title is only remembered here, the "play" post reports it when its own
+  // title is empty (see the debounced post below)
+  const report = content => {
+    const newTrack = content?.textContent || null;
 
     if (newTrack && newTrack !== chapter.last) {
       chapter.last = newTrack;
 
       c(newTrack);
     }
-  });
-  observer.observe(player, {
-    characterData: true, childList: true, subtree: true
-  });
+  };
+
+  // (re)points the observers at the current title: its parent is watched
+  // for text and node changes and its parent's parent for the parent being
+  // replaced; the latter is childList only, since it also holds the time
+  // display, whose once-per-second text changes must stay out of here.
+  // Without a title (chapters unknown yet) the player's insertions are
+  // watched until one shows up
+  const observe = () => {
+    chapter.observer.disconnect();
+    chapter.anchor.disconnect();
+
+    const content = chapter.content;
+
+    if (content) {
+      chapter.observer.observe(content.parentNode, {
+        characterData: true, childList: true, subtree: true
+      });
+      chapter.anchor.observe(content.parentNode.parentNode, {childList: true});
+    }
+    else {
+      chapter.observer.observe(player, {childList: true, subtree: true});
+    }
+  };
+
+  // one callback for both observers: a mutation may be a title change or a
+  // title (re)appearance, so the title is re-resolved before it is read
+  const callback = () => {
+    const content = resolve();
+
+    if (content !== chapter.content) {
+      chapter.content = content;
+      observe();
+    }
+
+    report(content);
+  };
+
+  chapter.observer = new MutationObserver(callback);
+  chapter.anchor = new MutationObserver(callback);
+
+  chapter.content = resolve();
+  chapter.last = chapter.content?.textContent || null;
+
+  observe();
 };
 
 // when moving from the homepage to a video page, there are multiple players
@@ -177,8 +231,18 @@ const get = () => {
             if (g !== generation) {
               return;
             }
+            // a generic call (navigation, play event) carries no chapter
+            // title; the displayed one names the track being scrobbled and
+            // is read at post time, when the title node has settled. This
+            // replaces the old echo, where the chapter observer fired the
+            // current title back into "watch" on its first mutation: that
+            // echo relied on the player's per-second mutations to trigger,
+            // which the narrowed chapter observer no longer guarantees
+            const track = title ||
+              player.querySelector('.ytp-chapter-title-content')?.textContent || '';
+
             // record at post time; a later call may still clear this timeout
-            played = {videoId, title};
+            played = {videoId, title: track};
             post({
               method: 'play',
               category: category || 'NA',
@@ -190,7 +254,7 @@ const get = () => {
               // starts a fixed countdown for it instead of skipping
               live,
               state: player.getPlayerState?.() ?? -1,
-              title
+              title: track
             });
           }, 300);
         }
