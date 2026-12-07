@@ -2,6 +2,14 @@
 
 const toast = document.getElementById('toast');
 
+// a fresh message clears the pending timer so it always gets its full display time
+let tid;
+const notify = msg => {
+  clearTimeout(tid);
+  toast.textContent = msg;
+  tid = window.setTimeout(() => toast.textContent = '', 750);
+};
+
 // storage may hold legacy/corrupt shapes (a raw string, null, ...); join
 // arrays and pass strings through so a bad value can never abort the restore
 // of the remaining preferences
@@ -64,16 +72,14 @@ document.getElementById('save').addEventListener('click', () => {
     minTime: Math.min(Math.max(1, Math.round(+document.getElementById('minTime').value) || 30), 3600),
     actionUrl: document.getElementById('actionUrl').value.trim()
   }, () => {
-    toast.textContent = 'Options saved';
-    window.setTimeout(() => toast.textContent = '', 750);
+    notify('Options saved');
     restore();
   });
 });
 // reset
 document.getElementById('reset').addEventListener('click', e => {
   if (e.detail === 1) {
-    toast.textContent = 'Double-click to reset!';
-    window.setTimeout(() => toast.textContent = '', 750);
+    notify('Double-click to reset!');
   }
   else {
     localStorage.clear();
@@ -91,6 +97,5 @@ document.getElementById('support').addEventListener('click', () => chrome.tabs.c
 document.getElementById('clean').addEventListener('click', () => chrome.storage.local.set({
   renames: {}
 }, () => {
-  toast.textContent = 'Done!';
-  window.setTimeout(() => toast.textContent = '', 750);
+  notify('Done!');
 }));
