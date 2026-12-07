@@ -6,6 +6,14 @@
 // but only one "play" message may go out per track (per playthrough)
 let played = null;
 
+// the panel iframe is owned by "inject.js", which may remove and re-create it
+// at any time; a detached iframe reports a null "contentWindow", so every use
+// is a fresh, guarded lookup
+const panel = () => document.getElementById('last-fm-core');
+
+// posts a message into the panel's frame; silently no-ops while it is gone
+const post = message => panel()?.contentWindow?.postMessage(message, '*');
+
 // monitor pause and resume
 const state = player => {
   player.removeEventListener('onStateChange', state.watch);
@@ -19,11 +27,10 @@ state.watch = s => {
     played = null;
   }
 
-  const iframe = document.getElementById('last-fm-core');
-  iframe.contentWindow.postMessage({
+  post({
     method: 'state',
     state: s
-  }, '*');
+  });
 };
 
 const chapter = c => {
@@ -60,14 +67,12 @@ const get = () => {
 };
 
 {
-  const iframe = document.getElementById('last-fm-core');
-
   // send styling
   {
-    iframe.contentWindow.postMessage({
+    post({
       method: 'styling',
       dark: document.documentElement.hasAttribute('dark')
-    }, '*');
+    });
   }
 
   let timeout;
@@ -76,25 +81,32 @@ const get = () => {
     if (location.hostname !== 'music.youtube.com' && location.pathname.startsWith('/watch') === false) {
       return;
     }
-    if (iframe) {
+    if (panel()?.contentWindow) {
       const player = get();
       if (player) {
-        const data = player.getVideoData();
+        // the player element can exist while its JS API is not attached yet
+        // (or is already being torn down); any failure is treated like
+        // "data not ready" and lands in the retry below
+        let data, category, duration;
+        try {
+          data = player.getVideoData();
 
-        let category;
-        if (location.hostname === 'music.youtube.com') {
-          category = 'Music';
+          if (location.hostname === 'music.youtube.com') {
+            category = 'Music';
+          }
+          else {
+            const response = player.getPlayerResponse?.();
+            category = response?.microformat?.playerMicroformatRenderer?.category ||
+              response?.microformat?.microformatDataRenderer?.category;
+          }
+          duration = player.getDuration();
         }
-        else {
-          const response = player.getPlayerResponse();
-          category = response?.microformat?.playerMicroformatRenderer?.category ||
-            response?.microformat?.microformatDataRenderer?.category
+        catch (e) {
+          console.info('Player API not ready', e);
         }
-        const duration = player.getDuration();
-
 
         // in case video data is not ready wait for 0.5s
-        if ((!data.author || !category || duration === 0) && count < 10) {
+        if ((!data?.author || !category || !duration) && count < 10) {
           console.info('Retrying to get video info', count);
           count += 1;
           setTimeout(watch, 500, title, count);
@@ -103,7 +115,7 @@ const get = () => {
           // one "play" message per track: a generic call (no chapter title)
           // is a duplicate when this video already posted; a chapter change
           // posts anew
-          const videoId = player.getVideoId();
+          const videoId = player.getVideoId?.() ?? data?.video_id ?? '';
           const duplicate = played && played.videoId === videoId &&
             (title === '' || title === played.title);
           if (duplicate) {
@@ -111,7 +123,7 @@ const get = () => {
           }
 
           // detect state changes
-          state(player, iframe);
+          state(player);
           // detect chapter changes
           chapter(title => {
             watch(title);
@@ -123,14 +135,16 @@ const get = () => {
           timeout = setTimeout(() => {
             // record at post time; a later call may still clear this timeout
             played = {videoId, title};
-            iframe.contentWindow.postMessage({
+            post({
               method: 'play',
               category: category || 'NA',
-              data,
-              duration,
-              state: player.getPlayerState(),
+              // "data" is unset when the API never became ready; the panel
+              // expects an object
+              data: data || {},
+              duration: duration || 0,
+              state: player.getPlayerState?.() ?? -1,
               title
-            }, '*');
+            });
           }, 300);
         }
       }
@@ -146,7 +160,7 @@ const get = () => {
     window.addEventListener('play', () => {
       const player = get();
       if (player) {
-        const time = player.getCurrentTime();
+        const time = player.getCurrentTime?.();
         if (time === 0) {
           watch();
         }
