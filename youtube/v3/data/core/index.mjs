@@ -111,7 +111,12 @@ const timer = {
   id: -1,
   duration: 30, // remaining seconds; recomputed from "endAt" on every tick
   endAt: 0, // wall-clock deadline (ms); immune to tab throttling drift
-  mode: 'active', // disabled, active, paused
+  mode: 'disabled', // disabled, active, paused; 'active' is only ever set by
+  // "set()", so a "state" message that lands before the first pipeline can
+  // neither surface the panel nor arm a countdown
+  pending: null, // what the running countdown submits on expiry; null while
+  // no interval is armed ("update" and "resume" bail out on null/undefined)
+  paused: false,
   get: () => {
     const duration = Math.max(0, timer.duration);
     const minutes = Math.floor(duration / 60);
