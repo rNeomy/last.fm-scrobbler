@@ -64,7 +64,12 @@ const position = (count = 0) => {
     x = innerWidth - MARGIN - w + scrollX;
     y = scrollY + innerHeight - MARGIN - h - bar;
   }
-  // keep the panel inside the page's left/top edges
+  // keep the panel inside the visible page; the right edge is clamped to the
+  // layout viewport (which excludes the scrollbar) so it never slides under
+  // it, while left/top wins when the two cannot hold at once. y gets no
+  // bottom clamp on purpose: the panel is page-anchored below the player and
+  // scrolls together with it, so below-the-fold is expected and reachable
+  x = Math.min(x, scrollX + document.documentElement.clientWidth - MARGIN - w);
   x = Math.max(MARGIN, x);
   y = Math.max(MARGIN, y);
   iframe.style.left = x + 'px';
@@ -164,6 +169,12 @@ const add = () => {
     });
     document.documentElement.appendChild(iframe);
 
+    // visibility and placement first: a showPopover() throw (e.g. a not yet
+    // active prerendered document) must not abort the panel's setup; calling
+    // it on an already shown popover is a no-op, not an error
+    sync();
+    schedule();
+
     if (typeof iframe.showPopover === 'function') {
       iframe.showPopover();
     }
@@ -171,9 +182,6 @@ const add = () => {
     else {
       iframe.style.zIndex = 2147483647;
     }
-
-    sync();
-    schedule();
   }, 100);
 };
 
