@@ -32,13 +32,33 @@ const toast = (msg, duration = 10, c = () => {}, pill = msg) => {
 };
 
 const tools = {
+  // the order is irrelevant; parse() picks the separator by position
   separators: [
     ' -- ', '--', ' - ', ' – ', ' — ',
-    ' // ', '-', '–', '—', ':', '|', '///', '/'
+    ' // ', ' / ', '-', '–', '—', ':', '|', '///', '/'
   ],
+  // strips leading chapter stamps and track numbers from either side of the
+  // split; the delimiter must be explicit (. ) - :) so a bare space does not
+  // cut names like "50 Cent" or "2 Chainz"
+  prefixes(title) {
+    return title
+      // e.g. 00:00 01. Bad Company - Riptide
+      .replace(/^(?:\d{1,2}:){1,2}\d{2}\s+/, '')
+      // e.g. 1. Dance, Baby!
+      .replace(/^\d{1,3}\s*[.)\-:]\s+/, '');
+  },
   clean(originalTitle, type) {
+    // watch.js may post an empty "data" object (the player API never became
+    // ready); an empty result lets the caller skip the track gracefully
+    // instead of crashing the pipeline
+    if (typeof originalTitle !== 'string') {
+      return '';
+    }
+
     if (type === 'title') {
-      return originalTitle.replace(/^\[[^\]]+\]\s*-*\s*/i, '');
+      return tools.prefixes(
+        originalTitle.replace(/^\[[^\]]+\]\s*-*\s*/i, '')
+      );
     }
 
     originalTitle = originalTitle
@@ -50,10 +70,8 @@ const tools = {
       // e.g. Adele - Oh My God (Official Video)
       .replace(/\(.*(video|videoclipe|series|event|live|clipe|audio|official|oficial|hd|version|music|4k|lyric|promo|album).*\)/ig, '')
       // e.g. Adele - Oh My God [Official Video]
-      .replace(/\[.*(video|videoclipe|series|event|live|clipe|audio|official|oficial|hd|version|music|4k|lyric|promo|album).*\]/ig, '')
-      // e.g. 1. Dance, Baby!
-      // e.g. 00:00 01. Bad Company - Riptide
-      .replace(/^\d[ \d.:-]+/, '');
+      .replace(/\[.*(video|videoclipe|series|event|live|clipe|audio|official|oficial|hd|version|music|4k|lyric|promo|album).*\]/ig, '');
+    originalTitle = tools.prefixes(originalTitle);
 
     if (type === 'artist') {
       // e.g. Prince: The Story of 'Sign O’ The Times’ Ep. 1

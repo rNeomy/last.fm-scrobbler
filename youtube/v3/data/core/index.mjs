@@ -47,16 +47,30 @@ const show = () => chrome.storage.local.get({
 
 // find artist and track name
 self.parse = (data, suggestedTitle) => new Promise(resolve => {
-  let {title, author} = data;
+  // watch.js posts an empty "data" object when the player API never became
+  // ready; empty results make the caller skip the track instead of crashing
+  let {title = '', author = ''} = data || {};
   title = suggestedTitle || title;
   title = tools.clean(title, 'title');
 
   let artist = author;
   let track = title;
 
-  const separators = tools.separators.filter(s => title.includes(s));
-  if (separators.length) {
-    [artist, track] = title.split(separators[0]);
+  // the intended separator is the most deliberate one: spaced variants
+  // (e.g. " - ") beat unspaced ones ("/" inside names like AC/DC), then the
+  // earliest position wins and ties go to the longest match (" -- " over
+  // "--"). Everything after the first hit belongs to the track, so titles
+  // like "Artist - Track - Remix" do not lose their tail
+  const cands = tools.separators
+    .filter(s => title.includes(s))
+    .map(s => ({s, i: title.indexOf(s)}));
+  if (cands.length) {
+    const spaced = cands.filter(({s}) => s.startsWith(' ') && s.endsWith(' '));
+    const {s, i} = (spaced.length ? spaced : cands).reduce((b, c) =>
+      !b || c.i < b.i || (c.i === b.i && c.s.length > b.s.length) ? c : b
+    , null);
+    artist = title.slice(0, i);
+    track = title.slice(i + s.length);
   }
 
   artist = tools.clean(artist, 'artist');
@@ -217,7 +231,9 @@ const play = request => {
   showTimer('00:00');
   toast('parsing...', -1);
 
-  const {data, duration, title, state} = request;
+  // a malformed message (no data/duration) must land in the skip path, not
+  // crash the pipeline
+  const {data = {}, duration = 0, title, state = -1} = request;
   let {category} = request;
 
   // one shared flag: the countdown starts paused when the player is not
@@ -243,112 +259,119 @@ const play = request => {
     if (seq !== playSeq) {
       return;
     }
-    const skip = (msg, duration = 10, silent = false) => {
-      reason(msg, 'skip');
-      document.body.dataset.mode = 'skip';
-      document.body.dataset.ui = 'pill';
-      if (silent) {
-        // nothing to display; the panel goes away without a message
-        console.info(msg);
-        // a player state change must not re-surface the panel either
-        timer.mode = 'disabled';
-        hide();
-      }
-      else {
-        // the pill shows a short message; expanding reveals the full one
-        post('collapse');
-        show();
-        toast(msg, duration, hide, 'Skipped');
-      }
-    };
+    // an unexpected failure must surface the error UI; an escape here
+    // would leave the panel stuck on the "parsing..." toast forever
+    try {
+      const skip = (msg, duration = 10, silent = false) => {
+        reason(msg, 'skip');
+        document.body.dataset.mode = 'skip';
+        document.body.dataset.ui = 'pill';
+        if (silent) {
+          // nothing to display; the panel goes away without a message
+          console.info(msg);
+          // a player state change must not re-surface the panel either
+          timer.mode = 'disabled';
+          hide();
+        }
+        else {
+          // the pill shows a short message; expanding reveals the full one
+          post('collapse');
+          show();
+          toast(msg, duration, hide, 'Skipped');
+        }
+      };
 
-    // https://github.com/rNeomy/last.fm-scrobbler/issues/29
-    if (prefs.pretendToBeMusic.length && prefs.categories.includes(category) === false) {
-      const t = data.title.toLowerCase();
-      for (const word of prefs.pretendToBeMusic) {
-        if (t.includes(word)) {
-          category = 'Music';
-          break;
+      // https://github.com/rNeomy/last.fm-scrobbler/issues/29
+      if (prefs.pretendToBeMusic.length && prefs.categories.includes(category) === false) {
+        const t = (data.title || '').toLowerCase();
+        for (const word of prefs.pretendToBeMusic) {
+          if (t.includes(word)) {
+            category = 'Music';
+            break;
+          }
         }
       }
-    }
 
-    // whether this track is going to be skipped without any message
-    const silent = (prefs.categories.indexOf(category) === -1 && prefs.checkCategory && prefs.hideOnUnsupportedCategory) ||
-      (duration <= 30 && prefs.hideOnShortDuration) ||
-      (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1 && prefs.hideOnBlacklist);
+      // whether this track is going to be skipped without any message
+      const silent = (prefs.categories.indexOf(category) === -1 && prefs.checkCategory && prefs.hideOnUnsupportedCategory) ||
+        (duration <= 30 && prefs.hideOnShortDuration) ||
+        (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1 && prefs.hideOnBlacklist);
 
-    // the pill stays hidden until the player reaches a real state
-    if (state !== -1 && state !== 3 && silent === false) {
-      show();
-    }
-
-    if (prefs.categories.indexOf(category) === -1 && prefs.checkCategory) {
-      skip(`Scrobbling skipped ("${category}" category is not listed)`, 10, prefs.hideOnUnsupportedCategory);
-    }
-    else if (duration <= 30) {
-      skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, prefs.hideOnShortDuration);
-    }
-    else if (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
-      skip(`Scrobbling skipped ("${channel}" is in the blacklist)`, 10, prefs.hideOnBlacklist);
-    }
-    else {
-      const o = await self.parse(data, title);
-      // "parse" reads the renames storage internally; the track may be
-      // stale by the time its result lands
-      if (seq !== playSeq) {
-        return;
+      // the pill stays hidden until the player reaches a real state
+      if (state !== -1 && state !== 3 && silent === false) {
+        show();
       }
-      let {artist} = o;
-      const {track} = o;
 
-      chrome.storage.local.get({
-        'filter': true
-      }, ({filter}) => {
+      if (prefs.categories.indexOf(category) === -1 && prefs.checkCategory) {
+        skip(`Scrobbling skipped ("${category}" category is not listed)`, 10, prefs.hideOnUnsupportedCategory);
+      }
+      else if (duration <= 30) {
+        skip(`Scrobbling skipped. Duration is ${duration}s (Less than 30 seconds)`, 10, prefs.hideOnShortDuration);
+      }
+      else if (prefs.blacklistAuthors.map(s => s.toLowerCase()).indexOf(channel.toLowerCase()) !== -1) {
+        skip(`Scrobbling skipped ("${channel}" is in the blacklist)`, 10, prefs.hideOnBlacklist);
+      }
+      else {
+        const o = await self.parse(data, title);
+        // "parse" reads the renames storage internally; the track may be
+        // stale by the time its result lands
         if (seq !== playSeq) {
           return;
         }
-        if (filter) {
-          artist = tools.filter(artist);
-        }
+        let {artist} = o;
+        const {track} = o;
 
-        document.body.dataset.mode = 'submit';
-        document.getElementById('artist').value = artist || '';
-        document.getElementById('track').value = track || '';
+        chrome.storage.local.get({
+          'filter': true
+        }, ({filter}) => {
+          if (seq !== playSeq) {
+            return;
+          }
+          if (filter) {
+            artist = tools.filter(artist);
+          }
 
-        document.getElementById('duration').value = duration;
+          document.body.dataset.mode = 'submit';
+          document.getElementById('artist').value = artist || '';
+          document.getElementById('track').value = track || '';
 
-        if (artist && track) {
-          const e = document.getElementById('submit');
-          e.value = 'Submit';
-          e.disabled = false;
+          document.getElementById('duration').value = duration;
 
-          // track.getInfo requires a Last.fm Pro subscription since Dec 1, 2026
-          // (issue #35); scrobbling methods remain free. Report now-playing
-          // (optional) only when a session already exists and start the counter
-          // right away. track.scrobble authenticates on demand.
-          chrome.storage.local.get({
-            session: null
-          }, ({session}) => {
-            if (seq !== playSeq) {
-              return;
-            }
-            if (session) {
-              lastfm.call({
-                method: 'track.updateNowPlaying',
-                artist,
-                track
-              }).catch(e => console.warn('updateNowPlaying failed:', e));
-            }
-            // start counter; the countdown inherits a pause that happened
-            // while this pipeline was running
-            timer.set(duration, seq, startPaused || timer.paused);
-          });
-        }
-        else {
-          skip('Scrobbling skipped (Unknown artist or track)', 20, prefs.hideOnUnknownTrack);
-        }
-      });
+          if (artist && track) {
+            const e = document.getElementById('submit');
+            e.value = 'Submit';
+            e.disabled = false;
+
+            // track.getInfo requires a Last.fm Pro subscription since Dec 1, 2026
+            // (issue #35); scrobbling methods remain free. Report now-playing
+            // (optional) only when a session already exists and start the counter
+            // right away. track.scrobble authenticates on demand.
+            chrome.storage.local.get({
+              session: null
+            }, ({session}) => {
+              if (seq !== playSeq) {
+                return;
+              }
+              if (session) {
+                lastfm.call({
+                  method: 'track.updateNowPlaying',
+                  artist,
+                  track
+                }).catch(e => console.warn('updateNowPlaying failed:', e));
+              }
+              // start counter; the countdown inherits a pause that happened
+              // while this pipeline was running
+              timer.set(duration, seq, startPaused || timer.paused);
+            });
+          }
+          else {
+            skip('Scrobbling skipped (Unknown artist or track)', 20, prefs.hideOnUnknownTrack);
+          }
+        });
+      }
+    }
+    catch (e) {
+      error(e);
     }
   });
 };
