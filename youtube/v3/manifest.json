@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Last.fm Scrobbler for YouTube™",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Scrobbling YouTube music videos to Last.fm with support for chapters/tracks",
   "permissions": [
     "storage",
